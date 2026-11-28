@@ -1,6 +1,6 @@
 {
   "name": "Color Code",
-  "description": "3D pass-and-play party puzzle game inspired by Mastermind and the viral Match the Crayon Drinks challenge.",
+  "description": "3D 1,000-level color and number code puzzle game with clue helpers, themes, and free Google Sign-In cloud save.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

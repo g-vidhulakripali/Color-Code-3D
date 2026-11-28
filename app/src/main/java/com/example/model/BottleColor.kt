@@ -55,6 +55,33 @@ enum class BottleColor(
         shadowHex = 0xFF56159C,
         capHex = 0xFFE2C2FF,
         labelAccentHex = 0xFFF3E5FF
+    ),
+    ORANGE(
+        displayName = "Tangerine",
+        shortCode = "O",
+        primaryHex = 0xFFFF7A1A,
+        highlightHex = 0xFFFFB673,
+        shadowHex = 0xFFA84200,
+        capHex = 0xFFFFCFA3,
+        labelAccentHex = 0xFFFFE7D1
+    ),
+    CYAN(
+        displayName = "Ice Cyan",
+        shortCode = "C",
+        primaryHex = 0xFF00E5FF,
+        highlightHex = 0xFF8CF4FF,
+        shadowHex = 0xFF007D91,
+        capHex = 0xFFB8F8FF,
+        labelAccentHex = 0xFFE0FCFF
+    ),
+    PINK(
+        displayName = "Bubblegum",
+        shortCode = "K",
+        primaryHex = 0xFFFF4DCA,
+        highlightHex = 0xFFFF9CE2,
+        shadowHex = 0xFFA3127A,
+        capHex = 0xFFFFC2EE,
+        labelAccentHex = 0xFFFFE5F8
     );
 
     val primaryColor: Color get() = Color(primaryHex)

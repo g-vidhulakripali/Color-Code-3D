@@ -1,0 +1,71 @@
+{
+  "entities": {
+    "UserProgress": {
+      "title": "UserProgress",
+      "description": "Per-user campaign progress, unlocked level, earned stars per level, and selected visual theme for Color Code.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this progress profile."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Optional Google Sign-In display name (max 80 characters)."
+        },
+        "unlockedLevel": {
+          "type": "integer",
+          "description": "Highest unlocked level number from 1 to 1000."
+        },
+        "totalStars": {
+          "type": "integer",
+          "description": "Sum of earned stars across completed levels (0 to 3000)."
+        },
+        "levelStars": {
+          "type": "object",
+          "description": "Map of level number string keys ('1'..'1000') to best star count (1..3)."
+        },
+        "selectedTheme": {
+          "type": "string",
+          "enum": ["NEON_ARCADE", "CYBER_LAB", "SUNSET_LOUNGE", "CANDY_POP"],
+          "description": "Active Color Code 3D theme identifier."
+        },
+        "hearts": {
+          "type": "integer",
+          "description": "Current remaining player hearts (0 to 5)."
+        },
+        "nextHeartAtMillis": {
+          "type": "integer",
+          "description": "Epoch millis when the next heart regenerates (0 when at 5 hearts)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was first created (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest progress update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "unlockedLevel",
+        "totalStars",
+        "levelStars",
+        "selectedTheme",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProgress"
+      },
+      "description": "Stores a single player's Color Code progress, unlocked level, star ratings, and theme."
+    }
+  }
+}

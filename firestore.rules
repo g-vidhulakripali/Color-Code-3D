@@ -1,0 +1,77 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidTheme(theme) {
+      return theme in ['NEON_ARCADE', 'CYBER_LAB', 'SUNSET_LOUNGE', 'CANDY_POP'];
+    }
+
+    function isValidUserProgress(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.userId.size() <= 128 &&
+             data.unlockedLevel is int &&
+             data.unlockedLevel >= 1 &&
+             data.unlockedLevel <= 1000 &&
+             data.totalStars is int &&
+             data.totalStars >= 0 &&
+             data.totalStars <= 3000 &&
+             data.levelStars is map &&
+             data.levelStars.size() <= 1000 &&
+             data.selectedTheme is string &&
+             isValidTheme(data.selectedTheme) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time &&
+             (!('hearts' in data) || (data.hearts is int && data.hearts >= 0 && data.hearts <= 5)) &&
+             (!('nextHeartAtMillis' in data) || (data.nextHeartAtMillis is int && data.nextHeartAtMillis >= 0)) &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 80));
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProgress(incoming()) &&
+                       isOwner(userId) &&
+                       incoming().keys().hasAll(['userId', 'unlockedLevel', 'totalStars', 'levelStars', 'selectedTheme', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'unlockedLevel', 'totalStars', 'levelStars', 'selectedTheme', 'hearts', 'nextHeartAtMillis', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProgress(incoming()) &&
+                       isOwner(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'unlockedLevel', 'totalStars', 'levelStars', 'selectedTheme', 'hearts', 'nextHeartAtMillis', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+  }
+}
