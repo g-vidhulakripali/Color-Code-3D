@@ -6,6 +6,7 @@ import com.example.R
 import com.example.model.GameState
 import com.example.model.GameTheme
 import com.example.model.LevelsRepository
+import com.example.model.PuzzleType
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -35,26 +36,37 @@ data class UserProgressDocument(
     val unlockedLevel: Long = 1L,
     val totalStars: Long = 0L,
     val levelStars: Map<String, Long> = emptyMap(),
+    val numberUnlockedLevel: Long = 1L,
+    val numberLevelStars: Map<String, Long> = emptyMap(),
+    val activeMode: String = PuzzleType.COLORS.name,
     val selectedTheme: String = GameTheme.NEON_ARCADE.name,
     val hearts: Long = GameState.MAX_HEARTS.toLong(),
     val nextHeartAtMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    fun toLevelStarsIntMap(): Map<Int, Int> {
-        val result = mutableMapOf<Int, Int>()
-        levelStars.forEach { (k, v) ->
-            val lvl = k.toIntOrNull()
-            val star = (v as? Number)?.toInt()
-            if (lvl != null && star != null && lvl in 1..LevelsRepository.TOTAL_LEVELS) {
-                result[lvl] = star.coerceIn(1, 3)
-            }
-        }
-        return result
+    fun toColorLevelStarsIntMap(): Map<Int, Int> = parseStarsMap(levelStars)
+
+    fun toNumberLevelStarsIntMap(): Map<Int, Int> = parseStarsMap(numberLevelStars)
+
+    fun toPuzzleType(): PuzzleType {
+        return PuzzleType.entries.firstOrNull { it.name == activeMode } ?: PuzzleType.COLORS
     }
 
     fun toGameTheme(): GameTheme {
         return GameTheme.entries.firstOrNull { it.name == selectedTheme } ?: GameTheme.NEON_ARCADE
+    }
+
+    private fun parseStarsMap(rawMap: Map<String, Long>): Map<Int, Int> {
+        val result = mutableMapOf<Int, Int>()
+        rawMap.forEach { (k, v) ->
+            val lvl = k.toIntOrNull()
+            val star = (v as? Number)?.toInt()
+            if (lvl != null && star != null && lvl in 1..LevelsRepository.LEVELS_PER_SIDE) {
+                result[lvl] = star.coerceIn(1, 3)
+            }
+        }
+        return result
     }
 }
 
@@ -107,8 +119,11 @@ class UserProgressRepository(
     suspend fun syncProgress(
         userId: String,
         displayName: String?,
-        unlockedLevel: Int,
-        levelStars: Map<Int, Int>,
+        colorUnlockedLevel: Int,
+        colorLevelStars: Map<Int, Int>,
+        numberUnlockedLevel: Int,
+        numberLevelStars: Map<Int, Int>,
+        activeMode: PuzzleType,
         selectedTheme: GameTheme,
         hearts: Int,
         nextHeartAtMillis: Long
@@ -120,16 +135,12 @@ class UserProgressRepository(
             val docRef = db.collection("users").document(uid)
             docPath = docRef.path
 
-            val sanitizedUnlocked = unlockedLevel.coerceIn(1, LevelsRepository.TOTAL_LEVELS).toLong()
-            val sanitizedStars = buildMap<String, Long> {
-                levelStars.entries
-                    .filter { it.key in 1..LevelsRepository.TOTAL_LEVELS && it.value in 1..3 }
-                    .take(LevelsRepository.TOTAL_LEVELS)
-                    .forEach { (lvl, star) ->
-                        put(lvl.toString(), star.toLong())
-                    }
-            }
-            val totalStars = sanitizedStars.values.sum().coerceIn(0L, 3000L)
+            val sanitizedColorUnlocked = colorUnlockedLevel.coerceIn(1, LevelsRepository.LEVELS_PER_SIDE).toLong()
+            val sanitizedNumberUnlocked = numberUnlockedLevel.coerceIn(1, LevelsRepository.LEVELS_PER_SIDE).toLong()
+            val sanitizedColorStars = sanitizeStarsMap(colorLevelStars)
+            val sanitizedNumberStars = sanitizeStarsMap(numberLevelStars)
+            val totalStars = (sanitizedColorStars.values.sum() + sanitizedNumberStars.values.sum())
+                .coerceIn(0L, 6000L)
             val cleanDisplayName = displayName?.trim()?.take(80)?.takeIf { it.isNotEmpty() }
             val sanitizedHearts = hearts.coerceIn(0, GameState.MAX_HEARTS).toLong()
             val sanitizedNextHeartAt = nextHeartAtMillis.coerceAtLeast(0L)
@@ -139,9 +150,12 @@ class UserProgressRepository(
                 val createPayload = buildMap<String, Any> {
                     put("userId", uid)
                     if (cleanDisplayName != null) put("displayName", cleanDisplayName)
-                    put("unlockedLevel", sanitizedUnlocked)
+                    put("unlockedLevel", sanitizedColorUnlocked)
                     put("totalStars", totalStars)
-                    put("levelStars", sanitizedStars)
+                    put("levelStars", sanitizedColorStars)
+                    put("numberUnlockedLevel", sanitizedNumberUnlocked)
+                    put("numberLevelStars", sanitizedNumberStars)
+                    put("activeMode", activeMode.name)
                     put("selectedTheme", selectedTheme.name)
                     put("hearts", sanitizedHearts)
                     put("nextHeartAtMillis", sanitizedNextHeartAt)
@@ -152,9 +166,12 @@ class UserProgressRepository(
             } else {
                 val updatePayload = buildMap<String, Any> {
                     if (cleanDisplayName != null) put("displayName", cleanDisplayName)
-                    put("unlockedLevel", sanitizedUnlocked)
+                    put("unlockedLevel", sanitizedColorUnlocked)
                     put("totalStars", totalStars)
-                    put("levelStars", sanitizedStars)
+                    put("levelStars", sanitizedColorStars)
+                    put("numberUnlockedLevel", sanitizedNumberUnlocked)
+                    put("numberLevelStars", sanitizedNumberStars)
+                    put("activeMode", activeMode.name)
                     put("selectedTheme", selectedTheme.name)
                     put("hearts", sanitizedHearts)
                     put("nextHeartAtMillis", sanitizedNextHeartAt)
@@ -169,5 +186,14 @@ class UserProgressRepository(
             handleFirestoreError(e, OperationType.WRITE, docPath)
             Result.failure(e)
         }
+    }
+
+    private fun sanitizeStarsMap(stars: Map<Int, Int>): Map<String, Long> = buildMap {
+        stars.entries
+            .filter { it.key in 1..LevelsRepository.LEVELS_PER_SIDE && it.value in 1..3 }
+            .take(LevelsRepository.LEVELS_PER_SIDE)
+            .forEach { (lvl, star) ->
+                put(lvl.toString(), star.toLong())
+            }
     }
 }

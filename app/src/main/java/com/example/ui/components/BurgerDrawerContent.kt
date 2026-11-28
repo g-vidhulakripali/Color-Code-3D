@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Lock
@@ -64,6 +65,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -91,21 +93,21 @@ import com.example.ui.theme.NeutralTextPrimary
 import com.example.ui.theme.NeutralTextSecondary
 
 enum class DrawerTab(val title: String) {
-    LEVELS("1,000 Levels"),
+    LEVELS("2,000 Levels"),
     THEMES("Themes")
 }
 
 @Composable
 fun GameBurgerDrawer(
     state: GameState,
-    sandboxUnlockAll: Boolean,
+    sandboxUnlockByMode: Map<PuzzleType, Boolean>,
     selectedTabIndex: Int,
     userDisplayName: String?,
     userEmail: String?,
     onSelectTab: (Int) -> Unit,
     onCloseDrawer: () -> Unit,
-    onSelectLevel: (Int) -> Unit,
-    onToggleSandboxUnlockAll: () -> Unit,
+    onSelectLevel: (PuzzleType, Int) -> Unit,
+    onToggleSandboxUnlockAll: (PuzzleType) -> Unit,
     onSelectTheme: (GameTheme) -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -282,11 +284,9 @@ fun GameBurgerDrawer(
             Spacer(modifier = Modifier.height(12.dp))
 
             when (DrawerTab.entries[clampedTab]) {
-                DrawerTab.LEVELS -> DrawerLevels1000Tab(
-                    currentLevel = state.levelSpec.levelNumber,
-                    unlockedLevel = state.unlockedLevel,
-                    sandboxUnlockAll = sandboxUnlockAll,
-                    levelStars = state.levelStars,
+                DrawerTab.LEVELS -> DrawerLevelsTab(
+                    state = state,
+                    sandboxUnlockByMode = sandboxUnlockByMode,
                     theme = theme,
                     onToggleSandbox = onToggleSandboxUnlockAll,
                     onSelectLevel = onSelectLevel
@@ -301,17 +301,26 @@ fun GameBurgerDrawer(
 }
 
 @Composable
-private fun DrawerLevels1000Tab(
-    currentLevel: Int,
-    unlockedLevel: Int,
-    sandboxUnlockAll: Boolean,
-    levelStars: Map<Int, Int>,
+private fun DrawerLevelsTab(
+    state: GameState,
+    sandboxUnlockByMode: Map<PuzzleType, Boolean>,
     theme: GameTheme,
-    onToggleSandbox: () -> Unit,
-    onSelectLevel: (Int) -> Unit
+    onToggleSandbox: (PuzzleType) -> Unit,
+    onSelectLevel: (PuzzleType, Int) -> Unit
 ) {
-    val initialChapter = ((currentLevel - 1) / 100).coerceIn(0, 9)
-    var selectedChapter by remember(currentLevel) { mutableIntStateOf(initialChapter) }
+    var browsedMode by remember(state.effectivePuzzleType) { mutableStateOf(state.effectivePuzzleType) }
+    val unlockedForBrowsed = state.unlockedLevelFor(browsedMode)
+    val levelStarsForBrowsed = state.levelStarsFor(browsedMode)
+    val canUnlockAll = state.canUnlockAllFor(browsedMode)
+    val isSandboxEnabled = canUnlockAll && (sandboxUnlockByMode[browsedMode] == true)
+    val currentLevelInBrowsed = if (browsedMode == state.effectivePuzzleType) {
+        state.levelSpec.levelNumber
+    } else {
+        unlockedForBrowsed
+    }
+
+    val initialChapter = ((currentLevelInBrowsed - 1) / 100).coerceIn(0, 9)
+    var selectedChapter by remember(browsedMode, currentLevelInBrowsed) { mutableIntStateOf(initialChapter) }
 
     val infiniteTransition = rememberInfiniteTransition(label = "star_twinkle")
     val starGlowScale by infiniteTransition.animateFloat(
@@ -325,16 +334,72 @@ private fun DrawerLevels1000Tab(
     )
 
     val startLevel = selectedChapter * 100 + 1
-    val endLevel = ((selectedChapter + 1) * 100).coerceAtMost(LevelsRepository.TOTAL_LEVELS)
-    val chapterLevels = remember(selectedChapter) {
-        LevelsRepository.allLevels.subList(startLevel - 1, endLevel)
+    val endLevel = ((selectedChapter + 1) * 100).coerceAtMost(LevelsRepository.LEVELS_PER_SIDE)
+    val chapterLevels = remember(browsedMode, selectedChapter) {
+        LevelsRepository.getLevels(browsedMode).subList(startLevel - 1, endLevel)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        // 1. Campaign Switcher: 1,000 Color Bottles vs 1,000 Number Locks
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(PuzzleType.COLORS, PuzzleType.NUMBERS).forEach { mode ->
+                val selected = browsedMode == mode
+                val modeColor = if (mode == PuzzleType.NUMBERS) theme.secondaryAccent else theme.primaryAccent
+                val modeUnlocked = state.unlockedLevelFor(mode)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) modeColor.copy(alpha = 0.22f) else theme.surface,
+                    border = BorderStroke(
+                        width = if (selected) 1.6.dp else 1.dp,
+                        color = if (selected) modeColor else theme.border
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .clickable { browsedMode = mode }
+                        .testTag(if (mode == PuzzleType.NUMBERS) "drawer_mode_numbers" else "drawer_mode_colors")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (mode == PuzzleType.NUMBERS) Icons.Filled.Dialpad else Icons.Filled.GridView,
+                            contentDescription = null,
+                            tint = if (selected) modeColor else NeutralTextSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Column {
+                            Text(
+                                text = if (mode == PuzzleType.NUMBERS) "Numbers (1K)" else "Bottles (1K)",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (selected) modeColor else NeutralTextPrimary,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "$modeUnlocked/1000",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = NeutralTextSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // 2. Per-Side Unlock All 1,000 Button (Locked until Level 786 is passed on that side)
+        val browsedName = if (browsedMode == PuzzleType.NUMBERS) "Numbers" else "Bottles"
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = theme.surfaceElevated,
-            border = BorderStroke(1.dp, theme.border),
+            color = if (canUnlockAll) theme.surfaceElevated else theme.surface.copy(alpha = 0.72f),
+            border = BorderStroke(1.dp, if (canUnlockAll) theme.primaryAccent.copy(alpha = 0.65f) else theme.border),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -345,31 +410,49 @@ private fun DrawerLevels1000Tab(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = if (sandboxUnlockAll) Icons.Filled.LockOpen else Icons.Filled.Lock,
+                        imageVector = if (isSandboxEnabled) Icons.Filled.LockOpen else Icons.Filled.Lock,
                         contentDescription = null,
-                        tint = if (sandboxUnlockAll) theme.primaryAccent else NeutralTextSecondary,
+                        tint = when {
+                            isSandboxEnabled -> theme.primaryAccent
+                            canUnlockAll -> NeutralTextPrimary
+                            else -> NeutralTextMuted
+                        },
                         modifier = Modifier.size(16.dp)
                     )
                     Column {
                         Text(
-                            text = "Unlock All 1,000",
+                            text = if (canUnlockAll) {
+                                "Unlock All 1,000 ($browsedName)"
+                            } else {
+                                "Unlock All after Lvl 786"
+                            },
                             style = MaterialTheme.typography.labelMedium,
-                            color = NeutralTextPrimary
+                            color = if (canUnlockAll) NeutralTextPrimary else NeutralTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Jump to any level or Lvl 1000",
+                            text = if (canUnlockAll) {
+                                "Jump to any $browsedName level or Lvl 1000"
+                            } else {
+                                "$browsedName progress: $unlockedForBrowsed/${LevelsRepository.UNLOCK_ALL_THRESHOLD} required"
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = NeutralTextSecondary
+                            color = if (canUnlockAll) NeutralTextSecondary else NeutralTextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
                 Switch(
-                    checked = sandboxUnlockAll,
-                    onCheckedChange = { onToggleSandbox() },
+                    checked = isSandboxEnabled,
+                    enabled = canUnlockAll,
+                    onCheckedChange = { onToggleSandbox(browsedMode) },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color(0xFF141000),
                         checkedTrackColor = theme.primaryAccent
@@ -426,10 +509,11 @@ private fun DrawerLevels1000Tab(
                 .fillMaxSize()
                 .testTag("drawer_levels_grid")
         ) {
-            items(chapterLevels, key = { it.levelNumber }) { spec ->
-                val isUnlocked = sandboxUnlockAll || spec.levelNumber <= unlockedLevel
-                val isCurrent = spec.levelNumber == currentLevel
-                val stars = levelStars[spec.levelNumber] ?: 0
+            items(chapterLevels, key = { "${browsedMode.name}_${it.levelNumber}" }) { spec ->
+                val isUnlocked = isSandboxEnabled || spec.levelNumber <= unlockedForBrowsed
+                val isCurrent = browsedMode == state.effectivePuzzleType &&
+                    spec.levelNumber == state.levelSpec.levelNumber
+                val stars = levelStarsForBrowsed[spec.levelNumber] ?: 0
                 val isHatTrick = spec.isHatTrick
                 val diffColor = drawerDifficultyColor(spec.difficulty, theme)
                 val brightGold = Color(0xFFFFDF4D)
@@ -454,7 +538,7 @@ private fun DrawerLevels1000Tab(
                     ),
                     modifier = Modifier
                         .height(74.dp)
-                        .clickable(enabled = isUnlocked) { onSelectLevel(spec.levelNumber) }
+                        .clickable(enabled = isUnlocked) { onSelectLevel(browsedMode, spec.levelNumber) }
                         .testTag("level_cell_${spec.levelNumber}")
                 ) {
                     Column(

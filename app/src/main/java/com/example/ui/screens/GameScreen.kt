@@ -133,7 +133,7 @@ fun GameScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val sandboxUnlockAll by viewModel.sandboxUnlockAll.collectAsStateWithLifecycle()
+    val sandboxUnlockByMode by viewModel.sandboxUnlockByMode.collectAsStateWithLifecycle()
     val cloudSyncStatus by viewModel.cloudSyncStatus.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -151,24 +151,24 @@ fun GameScreen(
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = true,
+        gesturesEnabled = drawerState.isOpen,
         drawerContent = {
             GameBurgerDrawer(
                 state = state,
-                sandboxUnlockAll = sandboxUnlockAll,
+                sandboxUnlockByMode = sandboxUnlockByMode,
                 selectedTabIndex = selectedDrawerTab,
                 userDisplayName = userDisplayName,
                 userEmail = userEmail,
                 onSelectTab = { selectedDrawerTab = it },
                 onCloseDrawer = { scope.launch { drawerState.close() } },
-                onSelectLevel = { lvl ->
+                onSelectLevel = { puzzleType, lvl ->
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    viewModel.selectLevel(lvl)
+                    viewModel.selectLevel(puzzleType, lvl)
                     scope.launch { drawerState.close() }
                 },
-                onToggleSandboxUnlockAll = {
+                onToggleSandboxUnlockAll = { puzzleType ->
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    viewModel.toggleSandboxUnlockAll()
+                    viewModel.toggleSandboxUnlockAll(puzzleType)
                 },
                 onSelectTheme = { chosenTheme ->
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -518,14 +518,17 @@ private fun GameHudTopBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    val modeBadge = if (state.effectivePuzzleType == PuzzleType.NUMBERS) "NUM" else "COLOR"
                     Text(
                         text = if (state.levelSpec.isHatTrick) {
-                            "LVL 1000 • RD ${state.hatTrickRound}/3"
+                            "$modeBadge 1000 • RD ${state.hatTrickRound}/3"
                         } else {
-                            "LVL ${state.levelSpec.levelNumber}/${LevelsRepository.TOTAL_LEVELS}"
+                            "$modeBadge ${state.levelSpec.levelNumber}/${LevelsRepository.LEVELS_PER_SIDE}"
                         },
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = if (state.levelSpec.isHatTrick) Color(0xFFFFDF4D) else primaryAccent
+                        color = if (state.levelSpec.isHatTrick) Color(0xFFFFDF4D) else primaryAccent,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     Surface(
                         shape = RoundedCornerShape(6.dp),
@@ -804,7 +807,13 @@ private fun GameStatusAndFeedbackStrip(
                 }
                 Text(
                     text = buildString {
-                        append(if (isNumbers) "Number Lock" else if (state.activeRoundSpec.enforceOneSwapPerCheck) "1 Swap/Check" else "Free Swap")
+                        append(
+                            when {
+                                isNumbers -> "Number Locks"
+                                state.activeRoundSpec.enforceOneSwapPerCheck -> "Color Bottles • 1 Swap"
+                                else -> "Color Bottles • Free Swap"
+                            }
+                        )
                         append(" • ${state.activeRoundSpec.objectCount} Slots")
                         if (state.activeRoundSpec.decoyCount > 0) append(" + ${state.activeRoundSpec.decoyCount} Decoy")
                     },
@@ -836,12 +845,12 @@ private fun GameStatusAndFeedbackStrip(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Dialpad,
-                            contentDescription = "Toggle Numbers or Colors",
+                            contentDescription = "Switch between Bottles and Numbers campaigns",
                             tint = if (isNumbers) theme.secondaryAccent else NeutralTextSecondary,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = if (isNumbers) "0–9" else "NUM",
+                            text = if (isNumbers) "BOTTLES" else "NUMBERS",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                             color = if (isNumbers) theme.secondaryAccent else NeutralTextSecondary,
                             maxLines = 1,
@@ -1381,7 +1390,7 @@ private fun LevelWonDialog(
     onReplay: () -> Unit,
     onNextLevel: () -> Unit
 ) {
-    val hasNext = state.levelSpec.levelNumber < LevelsRepository.TOTAL_LEVELS
+    val hasNext = state.levelSpec.levelNumber < LevelsRepository.LEVELS_PER_SIDE
     val brightGold = Color(0xFFFFDF4D)
     val infiniteTransition = rememberInfiniteTransition(label = "win_stars")
     val winStarScale by infiniteTransition.animateFloat(
@@ -1900,10 +1909,10 @@ private fun HowToPlayDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                RuleLine("1", "Conquer 1,000 escalating 3D levels: 3 items (Lvls 1–5), 4 items (6–15), 5 items (16–25), up to 7 items + Spare Decoys, ending in Level 1000's 3-Round Hat-Trick Finale!", theme)
-                RuleLine("2", "Drag any 3D object onto another or tap two items to swap. In Number Lock levels (like Level 7's 4-digit codes such as 7855), use the 0–9 pad or toggle 0–9 anytime!", theme)
+                RuleLine("1", "Play 2,000 total levels across two separate 1,000-level modes: 1,000 Color Bottle levels and 1,000 Number Lock levels — each ending in a Level 1000 3-Round Hat-Trick Finale!", theme)
+                RuleLine("2", "In Color Bottles, drag any 3D bottle onto another or tap two to swap. In Number Locks (including Level 7's 7855 challenge), use the 0–9 pad or drag slots to swap!", theme)
                 RuleLine("3", "Use Clue Helpers anytime: Pinpoint locks 1 exact spot, Radar scans a slot, and Hint Swap places 1 right item!", theme)
-                RuleLine("4", "Previous moves stay visible right below the game board, while the top-left Menu lets you browse 1,000 Levels, Themes, and your free Google Cloud Save.", theme)
+                RuleLine("4", "Previous moves stay pinned below the board. Open the top-left Menu to switch between both 1,000-level tracks, unlock all levels on either side once you pass Level 786, and manage Themes & Cloud Save.", theme)
             }
         },
         confirmButton = {

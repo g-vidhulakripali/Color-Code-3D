@@ -25,8 +25,8 @@ data class TurnHistoryEntry(
 )
 
 data class GameState(
-    val levelSpec: LevelSpec = LevelsRepository.getLevel(1),
-    val activeRoundSpec: LevelSpec = LevelsRepository.getLevel(1),
+    val levelSpec: LevelSpec = LevelsRepository.getLevel(PuzzleType.COLORS, 1),
+    val activeRoundSpec: LevelSpec = LevelsRepository.getLevel(PuzzleType.COLORS, 1),
     val effectivePuzzleType: PuzzleType = PuzzleType.COLORS,
     val hatTrickRound: Int = 1,
     val hatTrickTotalRounds: Int = 1,
@@ -51,8 +51,10 @@ data class GameState(
     val isLevelWon: Boolean = false,
     val isLevelFailed: Boolean = false,
     val earnedStars: Int = 0,
-    val unlockedLevel: Int = 1,
-    val levelStars: Map<Int, Int> = emptyMap(),
+    val colorUnlockedLevel: Int = 1,
+    val numberUnlockedLevel: Int = 1,
+    val colorLevelStars: Map<Int, Int> = emptyMap(),
+    val numberLevelStars: Map<Int, Int> = emptyMap(),
     val selectedTheme: GameTheme = GameTheme.NEON_ARCADE,
     val hearts: Int = MAX_HEARTS,
     val maxHearts: Int = MAX_HEARTS,
@@ -62,6 +64,28 @@ data class GameState(
     val checkSequenceVersion: Int = 0,
     val bannerStatusMessage: String? = null
 ) {
+    val unlockedLevel: Int
+        get() = unlockedLevelFor(effectivePuzzleType)
+
+    val levelStars: Map<Int, Int>
+        get() = levelStarsFor(effectivePuzzleType)
+
+    fun unlockedLevelFor(type: PuzzleType): Int = when (type) {
+        PuzzleType.COLORS -> colorUnlockedLevel
+        PuzzleType.NUMBERS -> numberUnlockedLevel
+    }
+
+    fun levelStarsFor(type: PuzzleType): Map<Int, Int> = when (type) {
+        PuzzleType.COLORS -> colorLevelStars
+        PuzzleType.NUMBERS -> numberLevelStars
+    }
+
+    fun canUnlockAllFor(type: PuzzleType): Boolean =
+        unlockedLevelFor(type) > LevelsRepository.UNLOCK_ALL_THRESHOLD
+
+    val canUnlockAllForCurrentMode: Boolean
+        get() = canUnlockAllFor(effectivePuzzleType)
+
     val checksRemaining: Int
         get() = (activeRoundSpec.maxChecks - checksUsed).coerceAtLeast(0)
 
@@ -96,7 +120,7 @@ data class GameState(
         }
 
     val totalStarsEarned: Int
-        get() = levelStars.values.sum()
+        get() = colorLevelStars.values.sum() + numberLevelStars.values.sum()
 
     companion object {
         const val MAX_HEARTS = 5

@@ -18,7 +18,7 @@
     <string name="previous_moves_title">Previous Moves</string>
     <string name="number_mode_hint">Tap a slot then tap a digit (0–9), or drag slots to swap</string>
     <string name="level_cleared_title">Level %1$d Cleared!</string>
-    <string name="campaign_complete_title">All 1,000 Levels Cleared!</string>
+    <string name="campaign_complete_title">All 1,000 Mode Levels Cleared!</string>
     <string name="hat_trick_complete_title">HAT-TRICK CHAMPION!</string>
     <string name="hat_trick_cleared_subtitle">You conquered all 3 rounds of Level 1000!</string>
     <string name="level_cleared_subtitle">Solved in %1$d of %2$d checks</string>
@@ -32,9 +32,9 @@
     <string name="cd_reset_game">Restart Level</string>
     <string name="cd_bottle_format">%1$s at slot %2$d</string>
     <string name="cd_selected_suffix">, selected</string>
-    <string name="auth_subtitle">Crack 1,000 3D color and number locks</string>
+    <string name="auth_subtitle">Crack 2,000 3D color &amp; number levels</string>
     <string name="auth_perk_cloud_sync">Save unlocked levels and stars automatically to the cloud</string>
-    <string name="auth_perk_1000_levels">Play Color Codes &amp; Number Locks (like 7855) anywhere</string>
+    <string name="auth_perk_1000_levels">1,000 Color Bottles + 1,000 Number Locks (like 7855)</string>
     <string name="auth_perk_free_forever">100% free Google Sign-In — no purchases or fees</string>
     <string name="auth_sign_in_google">Sign in with Google</string>
     <string name="auth_signing_in">Signing in...</string>

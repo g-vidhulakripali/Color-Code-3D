@@ -45,6 +45,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -144,17 +145,21 @@ fun BottleShelf3DStage(
 
             val slotWidthPx = with(density) { slotWidth.toPx() }
             val downThresholdPx = with(density) { 56.dp.toPx() }
+            val latestSlotWidthPx by rememberUpdatedState(slotWidthPx)
+            val latestDownThresholdPx by rememberUpdatedState(downThresholdPx)
+            val latestSpareCount by rememberUpdatedState(spareOrder.size)
+            val latestOnDirectSwap by rememberUpdatedState(onDirectSwap)
+
             val hoveredTargetUnifiedSlot: Int? = draggingUnifiedSlot?.let { origin ->
-                if (origin < slotCount) {
-                    if (spareOrder.isNotEmpty() && dragOffsetY > downThresholdPx) {
-                        slotCount
-                    } else {
-                        val centerPx = origin * slotWidthPx + slotWidthPx / 2f + dragOffsetX
-                        (centerPx / slotWidthPx).toInt().coerceIn(0, slotCount - 1)
-                    }
-                } else {
-                    null
-                }
+                computeDropTargetSlot(
+                    originSlot = origin,
+                    slotCount = slotCount,
+                    spareCount = spareOrder.size,
+                    slotWidthPx = slotWidthPx,
+                    downThresholdPx = downThresholdPx,
+                    dragOffsetX = dragOffsetX,
+                    dragOffsetY = dragOffsetY
+                )
             }
 
             Box(
@@ -350,13 +355,21 @@ fun BottleShelf3DStage(
                                                 dragOffsetY += dragAmount.y
                                             },
                                             onDragEnd = {
-                                                val target = hoveredTargetUnifiedSlot
+                                                val target = computeDropTargetSlot(
+                                                    originSlot = slotIndex,
+                                                    slotCount = slotCount,
+                                                    spareCount = latestSpareCount,
+                                                    slotWidthPx = latestSlotWidthPx,
+                                                    downThresholdPx = latestDownThresholdPx,
+                                                    dragOffsetX = dragOffsetX,
+                                                    dragOffsetY = dragOffsetY
+                                                )
                                                 draggingUnifiedSlot = null
                                                 dragOffsetX = 0f
                                                 dragOffsetY = 0f
                                                 if (target != null && target != slotIndex) {
                                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    onDirectSwap(slotIndex, target)
+                                                    latestOnDirectSwap(slotIndex, target)
                                                 }
                                             },
                                             onDragCancel = {
@@ -526,6 +539,7 @@ private fun CollectibleObject3D(
 ) {
     val density = LocalDensity.current.density
     val interactionSource = remember { MutableInteractionSource() }
+    val latestOnClick by rememberUpdatedState(onClick)
 
     Box(
         modifier = modifier
@@ -547,7 +561,7 @@ private fun CollectibleObject3D(
                 role = Role.Button,
                 interactionSource = interactionSource,
                 indication = ripple(bounded = true, color = highlightRingColor),
-                onClick = onClick
+                onClick = { latestOnClick() }
             )
             .padding(horizontal = 1.dp, vertical = 1.dp),
         contentAlignment = Alignment.Center
@@ -854,4 +868,21 @@ private fun DrawScope.draw3DShelf(
             style = Stroke(width = if (isHover || isSel || isPin) 2.dp.toPx() else 1.dp.toPx())
         )
     }
+}
+
+internal fun computeDropTargetSlot(
+    originSlot: Int,
+    slotCount: Int,
+    spareCount: Int,
+    slotWidthPx: Float,
+    downThresholdPx: Float,
+    dragOffsetX: Float,
+    dragOffsetY: Float
+): Int? {
+    if (originSlot !in 0 until slotCount || slotWidthPx <= 0f) return null
+    if (spareCount > 0 && dragOffsetY > downThresholdPx) {
+        return slotCount
+    }
+    val centerPx = originSlot * slotWidthPx + slotWidthPx / 2f + dragOffsetX
+    return (centerPx / slotWidthPx).toInt().coerceIn(0, slotCount - 1)
 }

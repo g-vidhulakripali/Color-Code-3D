@@ -29,6 +29,10 @@ service cloud.firestore {
       return theme in ['NEON_ARCADE', 'CYBER_LAB', 'SUNSET_LOUNGE', 'CANDY_POP'];
     }
 
+    function isValidPuzzleMode(mode) {
+      return mode in ['COLORS', 'NUMBERS'];
+    }
+
     function isValidUserProgress(data) {
       return data.userId is string &&
              data.userId == request.auth.uid &&
@@ -38,9 +42,12 @@ service cloud.firestore {
              data.unlockedLevel <= 1000 &&
              data.totalStars is int &&
              data.totalStars >= 0 &&
-             data.totalStars <= 3000 &&
+             data.totalStars <= 6000 &&
              data.levelStars is map &&
              data.levelStars.size() <= 1000 &&
+             (!('numberUnlockedLevel' in data) || (data.numberUnlockedLevel is int && data.numberUnlockedLevel >= 1 && data.numberUnlockedLevel <= 1000)) &&
+             (!('numberLevelStars' in data) || (data.numberLevelStars is map && data.numberLevelStars.size() <= 1000)) &&
+             (!('activeMode' in data) || (data.activeMode is string && isValidPuzzleMode(data.activeMode))) &&
              data.selectedTheme is string &&
              isValidTheme(data.selectedTheme) &&
              data.createdAt is timestamp &&
@@ -61,7 +68,7 @@ service cloud.firestore {
                        isValidUserProgress(incoming()) &&
                        isOwner(userId) &&
                        incoming().keys().hasAll(['userId', 'unlockedLevel', 'totalStars', 'levelStars', 'selectedTheme', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'unlockedLevel', 'totalStars', 'levelStars', 'selectedTheme', 'hearts', 'nextHeartAtMillis', 'createdAt', 'updatedAt']);
+                       incoming().keys().hasOnly(['userId', 'displayName', 'unlockedLevel', 'totalStars', 'levelStars', 'numberUnlockedLevel', 'numberLevelStars', 'activeMode', 'selectedTheme', 'hearts', 'nextHeartAtMillis', 'createdAt', 'updatedAt']);
 
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
@@ -69,7 +76,7 @@ service cloud.firestore {
                        isOwner(userId) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'unlockedLevel', 'totalStars', 'levelStars', 'selectedTheme', 'hearts', 'nextHeartAtMillis', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'unlockedLevel', 'totalStars', 'levelStars', 'numberUnlockedLevel', 'numberLevelStars', 'activeMode', 'selectedTheme', 'hearts', 'nextHeartAtMillis', 'updatedAt']);
 
       allow delete: if isOwner(userId) && isValidId(userId);
     }

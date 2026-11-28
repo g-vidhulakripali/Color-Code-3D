@@ -224,4 +224,29 @@ test("Rejects invalid fields, shadow fields, immutable mutations, and future tim
       updatedAt: new Date(Date.now() - 500),
     })
   );
+
+  // Split Number + Color campaign fields: valid updates succeed, invalid bounds/mode fail
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      numberUnlockedLevel: 787,
+      numberLevelStars: { "1": 3, "7": 3 },
+      activeMode: "NUMBERS",
+      totalStars: 5400,
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      numberUnlockedLevel: 1001,
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      activeMode: "INVALID_MODE",
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
 });

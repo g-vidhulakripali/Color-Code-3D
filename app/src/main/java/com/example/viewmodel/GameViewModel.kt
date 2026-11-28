@@ -58,13 +58,19 @@ class GameViewModel(
         nowMillis = clockMillis()
     )
 
+    private val initialMode = storage.getActivePuzzleType()
+
     private val _uiState = MutableStateFlow(
         createStateForLevel(
-            levelSpec = LevelsRepository.getLevel(storage.getUnlockedLevel()),
-            forcedPuzzleType = null,
+            levelSpec = LevelsRepository.getLevel(
+                puzzleType = initialMode,
+                levelNumber = storage.getUnlockedLevel(initialMode)
+            ),
             hatTrickRound = 1,
-            unlockedLevel = storage.getUnlockedLevel(),
-            levelStars = storage.getLevelStars(),
+            colorUnlockedLevel = storage.getUnlockedLevel(PuzzleType.COLORS),
+            numberUnlockedLevel = storage.getUnlockedLevel(PuzzleType.NUMBERS),
+            colorLevelStars = storage.getLevelStars(PuzzleType.COLORS),
+            numberLevelStars = storage.getLevelStars(PuzzleType.NUMBERS),
             selectedTheme = storage.getSelectedTheme(),
             hearts = initialHeartSnapshot.hearts,
             nextHeartAtMillis = initialHeartSnapshot.nextHeartAtMillis,
@@ -73,8 +79,13 @@ class GameViewModel(
     )
     val uiState: StateFlow<GameState> = _uiState.asStateFlow()
 
-    private val _sandboxUnlockAll = MutableStateFlow(false)
-    val sandboxUnlockAll: StateFlow<Boolean> = _sandboxUnlockAll.asStateFlow()
+    private val _sandboxUnlockByMode = MutableStateFlow(
+        mapOf(
+            PuzzleType.COLORS to false,
+            PuzzleType.NUMBERS to false
+        )
+    )
+    val sandboxUnlockByMode: StateFlow<Map<PuzzleType, Boolean>> = _sandboxUnlockByMode.asStateFlow()
 
     private val _cloudSyncStatus = MutableStateFlow<CloudSyncStatus>(CloudSyncStatus.Idle)
     val cloudSyncStatus: StateFlow<CloudSyncStatus> = _cloudSyncStatus.asStateFlow()
@@ -140,19 +151,19 @@ class GameViewModel(
     }
 
     private fun applyRemoteProgress(remote: UserProgressDocument) {
-        val remoteUnlocked = remote.unlockedLevel.toInt().coerceIn(1, LevelsRepository.TOTAL_LEVELS)
-        val remoteStars = remote.toLevelStarsIntMap()
+        val remoteColorUnlocked = remote.unlockedLevel.toInt().coerceIn(1, LevelsRepository.LEVELS_PER_SIDE)
+        val remoteNumberUnlocked = remote.numberUnlockedLevel.toInt().coerceIn(1, LevelsRepository.LEVELS_PER_SIDE)
+        val remoteColorStars = remote.toColorLevelStarsIntMap()
+        val remoteNumberStars = remote.toNumberLevelStarsIntMap()
+        val remoteMode = remote.toPuzzleType()
         val remoteTheme = remote.toGameTheme()
 
         val now = clockMillis()
         val current = _uiState.value
-        val mergedUnlocked = maxOf(current.unlockedLevel, remoteUnlocked)
-        val mergedStars = current.levelStars.toMutableMap().apply {
-            remoteStars.forEach { (lvl, star) ->
-                val prev = this[lvl] ?: 0
-                if (star > prev) this[lvl] = star
-            }
-        }
+        val mergedColorUnlocked = maxOf(current.colorUnlockedLevel, remoteColorUnlocked)
+        val mergedNumberUnlocked = maxOf(current.numberUnlockedLevel, remoteNumberUnlocked)
+        val mergedColorStars = mergeStarsMaps(current.colorLevelStars, remoteColorStars)
+        val mergedNumberStars = mergeStarsMaps(current.numberLevelStars, remoteNumberStars)
 
         val effectiveHeartsSnapshot = if (!hasAppliedInitialCloudState) {
             computeRegeneratedHearts(
@@ -168,26 +179,31 @@ class GameViewModel(
             )
         }
 
-        storage.saveUnlockedLevel(mergedUnlocked)
-        mergedStars.forEach { (lvl, star) -> storage.saveLevelStars(lvl, star) }
+        storage.saveUnlockedLevel(PuzzleType.COLORS, mergedColorUnlocked)
+        storage.saveUnlockedLevel(PuzzleType.NUMBERS, mergedNumberUnlocked)
+        mergedColorStars.forEach { (lvl, star) -> storage.saveLevelStars(PuzzleType.COLORS, lvl, star) }
+        mergedNumberStars.forEach { (lvl, star) -> storage.saveLevelStars(PuzzleType.NUMBERS, lvl, star) }
         storage.saveSelectedTheme(remoteTheme)
         storage.saveHearts(effectiveHeartsSnapshot.hearts)
         storage.saveNextHeartAtMillis(effectiveHeartsSnapshot.nextHeartAtMillis)
 
+        val remoteTargetUnlocked = if (remoteMode == PuzzleType.NUMBERS) mergedNumberUnlocked else mergedColorUnlocked
         val shouldJumpToCloudLevel = !hasAppliedInitialCloudState &&
             current.checksUsed == 0 &&
             current.turnHistory.isEmpty() &&
             !current.isGameOver &&
-            remoteUnlocked != current.levelSpec.levelNumber
+            (remoteMode != current.effectivePuzzleType || remoteTargetUnlocked != current.levelSpec.levelNumber)
         hasAppliedInitialCloudState = true
 
         if (shouldJumpToCloudLevel) {
+            storage.saveActivePuzzleType(remoteMode)
             _uiState.value = createStateForLevel(
-                levelSpec = LevelsRepository.getLevel(mergedUnlocked),
-                forcedPuzzleType = null,
+                levelSpec = LevelsRepository.getLevel(remoteMode, remoteTargetUnlocked),
                 hatTrickRound = 1,
-                unlockedLevel = mergedUnlocked,
-                levelStars = mergedStars,
+                colorUnlockedLevel = mergedColorUnlocked,
+                numberUnlockedLevel = mergedNumberUnlocked,
+                colorLevelStars = mergedColorStars,
+                numberLevelStars = mergedNumberStars,
                 selectedTheme = remoteTheme,
                 hearts = effectiveHeartsSnapshot.hearts,
                 nextHeartAtMillis = effectiveHeartsSnapshot.nextHeartAtMillis,
@@ -196,14 +212,25 @@ class GameViewModel(
         } else {
             _uiState.update { state ->
                 state.copy(
-                    unlockedLevel = mergedUnlocked,
-                    levelStars = mergedStars,
+                    colorUnlockedLevel = mergedColorUnlocked,
+                    numberUnlockedLevel = mergedNumberUnlocked,
+                    colorLevelStars = mergedColorStars,
+                    numberLevelStars = mergedNumberStars,
                     selectedTheme = remoteTheme,
                     hearts = effectiveHeartsSnapshot.hearts,
                     nextHeartAtMillis = effectiveHeartsSnapshot.nextHeartAtMillis,
                     secondsUntilNextHeart = effectiveHeartsSnapshot.secondsUntilNextHeart,
                     showOutOfHeartsDialog = if (effectiveHeartsSnapshot.hearts > 0) false else state.showOutOfHeartsDialog
                 )
+            }
+        }
+    }
+
+    private fun mergeStarsMaps(local: Map<Int, Int>, remote: Map<Int, Int>): Map<Int, Int> {
+        return local.toMutableMap().apply {
+            remote.forEach { (lvl, star) ->
+                val prev = this[lvl] ?: 0
+                if (star > prev) this[lvl] = star
             }
         }
     }
@@ -217,8 +244,11 @@ class GameViewModel(
             val result = repo.syncProgress(
                 userId = uid,
                 displayName = userDisplayName,
-                unlockedLevel = snapshotState.unlockedLevel,
-                levelStars = snapshotState.levelStars,
+                colorUnlockedLevel = snapshotState.colorUnlockedLevel,
+                colorLevelStars = snapshotState.colorLevelStars,
+                numberUnlockedLevel = snapshotState.numberUnlockedLevel,
+                numberLevelStars = snapshotState.numberLevelStars,
+                activeMode = snapshotState.effectivePuzzleType,
                 selectedTheme = snapshotState.selectedTheme,
                 hearts = snapshotState.hearts,
                 nextHeartAtMillis = snapshotState.nextHeartAtMillis
@@ -273,56 +303,89 @@ class GameViewModel(
         _uiState.update { it.copy(showOutOfHeartsDialog = false) }
     }
 
-    fun toggleSandboxUnlockAll() {
-        _sandboxUnlockAll.update { !it }
+    fun toggleSandboxUnlockAll(puzzleType: PuzzleType = _uiState.value.effectivePuzzleType) {
+        val current = _uiState.value
+        if (!current.canUnlockAllFor(puzzleType)) {
+            val modeName = if (puzzleType == PuzzleType.NUMBERS) "Number Locks" else "Color Bottles"
+            _uiState.update {
+                it.copy(bannerStatusMessage = "Pass Level ${LevelsRepository.UNLOCK_ALL_THRESHOLD} in $modeName to unlock all 1,000!")
+            }
+            return
+        }
+        _sandboxUnlockByMode.update { map ->
+            val currentFlag = map[puzzleType] == true
+            map + (puzzleType to !currentFlag)
+        }
     }
 
-    fun togglePuzzleTypeMode() {
+    fun switchCampaignMode(targetType: PuzzleType) {
         val heartsNow = refreshHearts()
         if (heartsNow.hearts <= 0) {
             _uiState.update { it.copy(showOutOfHeartsDialog = true) }
             return
         }
         val current = _uiState.value
-        val nextType = if (current.effectivePuzzleType == PuzzleType.COLORS) {
+        if (current.effectivePuzzleType == targetType) return
+        val unlockedTarget = current.unlockedLevelFor(targetType)
+        storage.saveActivePuzzleType(targetType)
+        _uiState.value = createStateForLevel(
+            levelSpec = LevelsRepository.getLevel(targetType, unlockedTarget),
+            hatTrickRound = 1,
+            colorUnlockedLevel = current.colorUnlockedLevel,
+            numberUnlockedLevel = current.numberUnlockedLevel,
+            colorLevelStars = current.colorLevelStars,
+            numberLevelStars = current.numberLevelStars,
+            selectedTheme = current.selectedTheme,
+            hearts = heartsNow.hearts,
+            nextHeartAtMillis = heartsNow.nextHeartAtMillis,
+            secondsUntilNextHeart = heartsNow.secondsUntilNextHeart
+        )
+        syncCurrentProgressToCloud()
+    }
+
+    fun togglePuzzleTypeMode() {
+        val nextType = if (_uiState.value.effectivePuzzleType == PuzzleType.COLORS) {
             PuzzleType.NUMBERS
         } else {
             PuzzleType.COLORS
         }
-        _uiState.value = createStateForLevel(
-            levelSpec = current.levelSpec,
-            forcedPuzzleType = nextType,
-            hatTrickRound = 1,
-            unlockedLevel = current.unlockedLevel,
-            levelStars = current.levelStars,
-            selectedTheme = current.selectedTheme,
-            hearts = heartsNow.hearts,
-            nextHeartAtMillis = heartsNow.nextHeartAtMillis,
-            secondsUntilNextHeart = heartsNow.secondsUntilNextHeart
-        )
+        switchCampaignMode(nextType)
     }
 
     fun selectLevel(levelNumber: Int) {
+        selectLevel(_uiState.value.effectivePuzzleType, levelNumber)
+    }
+
+    fun selectLevel(puzzleType: PuzzleType, levelNumber: Int) {
         val heartsNow = refreshHearts()
         if (heartsNow.hearts <= 0) {
             _uiState.update { it.copy(showOutOfHeartsDialog = true) }
             return
         }
         val current = _uiState.value
-        val maxAllowed = if (_sandboxUnlockAll.value) LevelsRepository.TOTAL_LEVELS else current.unlockedLevel
+        val canSandbox = current.canUnlockAllFor(puzzleType) &&
+            (_sandboxUnlockByMode.value[puzzleType] == true)
+        val maxAllowed = if (canSandbox) {
+            LevelsRepository.LEVELS_PER_SIDE
+        } else {
+            current.unlockedLevelFor(puzzleType)
+        }
         val targetLevel = levelNumber.coerceIn(1, maxAllowed)
-        val spec = LevelsRepository.getLevel(targetLevel)
+        val spec = LevelsRepository.getLevel(puzzleType, targetLevel)
+        storage.saveActivePuzzleType(puzzleType)
         _uiState.value = createStateForLevel(
             levelSpec = spec,
-            forcedPuzzleType = null,
             hatTrickRound = 1,
-            unlockedLevel = current.unlockedLevel,
-            levelStars = current.levelStars,
+            colorUnlockedLevel = current.colorUnlockedLevel,
+            numberUnlockedLevel = current.numberUnlockedLevel,
+            colorLevelStars = current.colorLevelStars,
+            numberLevelStars = current.numberLevelStars,
             selectedTheme = current.selectedTheme,
             hearts = heartsNow.hearts,
             nextHeartAtMillis = heartsNow.nextHeartAtMillis,
             secondsUntilNextHeart = heartsNow.secondsUntilNextHeart
         )
+        syncCurrentProgressToCloud()
     }
 
     fun retryLevel() {
@@ -334,10 +397,11 @@ class GameViewModel(
         val current = _uiState.value
         _uiState.value = createStateForLevel(
             levelSpec = current.levelSpec,
-            forcedPuzzleType = current.effectivePuzzleType,
             hatTrickRound = 1,
-            unlockedLevel = current.unlockedLevel,
-            levelStars = current.levelStars,
+            colorUnlockedLevel = current.colorUnlockedLevel,
+            numberUnlockedLevel = current.numberUnlockedLevel,
+            colorLevelStars = current.colorLevelStars,
+            numberLevelStars = current.numberLevelStars,
             selectedTheme = current.selectedTheme,
             hearts = heartsNow.hearts,
             nextHeartAtMillis = heartsNow.nextHeartAtMillis,
@@ -352,15 +416,17 @@ class GameViewModel(
             return
         }
         val current = _uiState.value
+        val mode = current.effectivePuzzleType
         val nextNum = (current.levelSpec.levelNumber + 1)
-            .coerceAtMost(LevelsRepository.TOTAL_LEVELS)
-        val spec = LevelsRepository.getLevel(nextNum)
+            .coerceAtMost(LevelsRepository.LEVELS_PER_SIDE)
+        val spec = LevelsRepository.getLevel(mode, nextNum)
         _uiState.value = createStateForLevel(
             levelSpec = spec,
-            forcedPuzzleType = null,
             hatTrickRound = 1,
-            unlockedLevel = current.unlockedLevel,
-            levelStars = current.levelStars,
+            colorUnlockedLevel = current.colorUnlockedLevel,
+            numberUnlockedLevel = current.numberUnlockedLevel,
+            colorLevelStars = current.colorLevelStars,
+            numberLevelStars = current.numberLevelStars,
             selectedTheme = current.selectedTheme,
             hearts = heartsNow.hearts,
             nextHeartAtMillis = heartsNow.nextHeartAtMillis,
@@ -800,10 +866,11 @@ class GameViewModel(
                     val nextRound = state.hatTrickRound + 1
                     val nextState = createStateForLevel(
                         levelSpec = state.levelSpec,
-                        forcedPuzzleType = null,
                         hatTrickRound = nextRound,
-                        unlockedLevel = state.unlockedLevel,
-                        levelStars = state.levelStars,
+                        colorUnlockedLevel = state.colorUnlockedLevel,
+                        numberUnlockedLevel = state.numberUnlockedLevel,
+                        colorLevelStars = state.colorLevelStars,
+                        numberLevelStars = state.numberLevelStars,
                         selectedTheme = state.selectedTheme,
                         hearts = state.hearts,
                         nextHeartAtMillis = state.nextHeartAtMillis,
@@ -814,14 +881,15 @@ class GameViewModel(
                     )
                 }
 
+                val mode = state.effectivePuzzleType
                 val stars = calculateStars(newChecksUsed, state.activeRoundSpec.maxChecks)
                 val nextUnlocked = maxOf(
-                    state.unlockedLevel,
-                    (state.levelSpec.levelNumber + 1).coerceAtMost(LevelsRepository.TOTAL_LEVELS)
+                    state.unlockedLevelFor(mode),
+                    (state.levelSpec.levelNumber + 1).coerceAtMost(LevelsRepository.LEVELS_PER_SIDE)
                 )
-                storage.saveUnlockedLevel(nextUnlocked)
-                storage.saveLevelStars(state.levelSpec.levelNumber, stars)
-                val updatedStars = state.levelStars.toMutableMap().apply {
+                storage.saveUnlockedLevel(mode, nextUnlocked)
+                storage.saveLevelStars(mode, state.levelSpec.levelNumber, stars)
+                val updatedModeStars = state.levelStarsFor(mode).toMutableMap().apply {
                     val prev = this[state.levelSpec.levelNumber] ?: 0
                     if (stars > prev) this[state.levelSpec.levelNumber] = stars
                 }
@@ -841,8 +909,10 @@ class GameViewModel(
                     isLevelWon = true,
                     isLevelFailed = false,
                     earnedStars = stars,
-                    unlockedLevel = nextUnlocked,
-                    levelStars = updatedStars,
+                    colorUnlockedLevel = if (mode == PuzzleType.COLORS) nextUnlocked else state.colorUnlockedLevel,
+                    numberUnlockedLevel = if (mode == PuzzleType.NUMBERS) nextUnlocked else state.numberUnlockedLevel,
+                    colorLevelStars = if (mode == PuzzleType.COLORS) updatedModeStars else state.colorLevelStars,
+                    numberLevelStars = if (mode == PuzzleType.NUMBERS) updatedModeStars else state.numberLevelStars,
                     checkSequenceVersion = state.checkSequenceVersion + 1,
                     bannerStatusMessage = null
                 )
@@ -900,10 +970,11 @@ class GameViewModel(
 
     private fun createStateForLevel(
         levelSpec: LevelSpec,
-        forcedPuzzleType: PuzzleType?,
         hatTrickRound: Int,
-        unlockedLevel: Int,
-        levelStars: Map<Int, Int>,
+        colorUnlockedLevel: Int,
+        numberUnlockedLevel: Int,
+        colorLevelStars: Map<Int, Int>,
+        numberLevelStars: Map<Int, Int>,
         selectedTheme: GameTheme,
         hearts: Int,
         nextHeartAtMillis: Long,
@@ -914,7 +985,7 @@ class GameViewModel(
         } else {
             levelSpec
         }
-        val effectiveType = forcedPuzzleType ?: activeSpec.puzzleType
+        val effectiveType = activeSpec.puzzleType
         val decoyCount = if (effectiveType == PuzzleType.NUMBERS) 0 else activeSpec.decoyCount
         val totalColorsNeeded = (activeSpec.objectCount + decoyCount)
             .coerceAtMost(BottleColor.entries.size)
@@ -995,8 +1066,10 @@ class GameViewModel(
             isLevelWon = false,
             isLevelFailed = false,
             earnedStars = 0,
-            unlockedLevel = unlockedLevel,
-            levelStars = levelStars,
+            colorUnlockedLevel = colorUnlockedLevel,
+            numberUnlockedLevel = numberUnlockedLevel,
+            colorLevelStars = colorLevelStars,
+            numberLevelStars = numberLevelStars,
             selectedTheme = selectedTheme,
             hearts = hearts,
             maxHearts = GameState.MAX_HEARTS,
