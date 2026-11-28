@@ -1,0 +1,6 @@
+{
+  "name": "Color Code",
+  "description": "3D pass-and-play party puzzle game inspired by Mastermind and the viral Match the Crayon Drinks challenge.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

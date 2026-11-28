@@ -1,0 +1,30 @@
+<resources>
+    <string name="app_name">Color Code</string>
+    <string name="action_check">CHECK</string>
+    <string name="action_undo_swap">Undo</string>
+    <string name="action_play_again">Play Again</string>
+    <string name="action_replay">Replay</string>
+    <string name="action_next_level">Next Level</string>
+    <string name="action_retry_level">Retry Level</string>
+    <string name="how_to_play_title">How to Play Color Code</string>
+    <string name="how_to_play_got_it">Got It!</string>
+    <string name="right_count_format">%1$d RIGHT!</string>
+    <string name="drag_or_tap_hint">Drag any object onto another, or tap two to swap</string>
+    <string name="pick_second_bottle">Tap another object to swap positions!</string>
+    <string name="swap_locked_hint">Swap ready! Tap CHECK, or tap Undo</string>
+    <string name="history_empty_title">No checks yet</string>
+    <string name="history_empty_subtitle">Swap items on the 3D shelf and tap CHECK. Every attempt will appear here for deduction.</string>
+    <string name="level_cleared_title">Level %1$d Cleared!</string>
+    <string name="campaign_complete_title">All 25 Levels Cleared!</string>
+    <string name="level_cleared_subtitle">Solved in %1$d of %2$d checks</string>
+    <string name="out_of_checks_title">Out of Checks!</string>
+    <string name="out_of_checks_subtitle">Level %1$d ended with %2$d/%3$d right. Give it another shot!</string>
+    <string name="secret_code_revealed">Secret Target Sequence</string>
+    <string name="cd_open_menu">Open Menu</string>
+    <string name="cd_close_menu">Close Menu</string>
+    <string name="cd_choose_theme">Choose Theme</string>
+    <string name="cd_how_to_play">How to Play</string>
+    <string name="cd_reset_game">Restart Level</string>
+    <string name="cd_bottle_format">%1$s at slot %2$d</string>
+    <string name="cd_selected_suffix">, selected</string>
+</resources>

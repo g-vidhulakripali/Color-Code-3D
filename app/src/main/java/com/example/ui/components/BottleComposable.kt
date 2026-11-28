@@ -1,0 +1,622 @@
+package com.example.ui.components
+
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.example.R
+import com.example.model.BottleColor
+import com.example.model.GameTheme
+import com.example.model.ObjectShape
+
+@Composable
+fun BottleShelf3DStage(
+    currentOrder: List<BottleColor>,
+    objectShape: ObjectShape,
+    levelNumber: Int,
+    theme: GameTheme,
+    selectedIndex: Int?,
+    lastSwapIndices: Pair<Int, Int>?,
+    isInteractionLocked: Boolean,
+    onBottleTap: (Int) -> Unit,
+    onDirectSwap: (Int, Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val infiniteTransition = rememberInfiniteTransition(label = "stage_ambient")
+    val fizzPhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "fizz_phase"
+    )
+    val swayAngle by infiniteTransition.animateFloat(
+        initialValue = -7f,
+        targetValue = 7f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "selected_sway"
+    )
+
+    var draggingSlot by remember(levelNumber, currentOrder) { mutableStateOf<Int?>(null) }
+    var dragOffsetX by remember(levelNumber, currentOrder) { mutableFloatStateOf(0f) }
+    var dragOffsetY by remember(levelNumber, currentOrder) { mutableFloatStateOf(0f) }
+
+    BoxWithConstraints(
+        modifier = modifier.fillMaxWidth()
+    ) {
+        val stageWidth = maxWidth
+        val horizontalPadding = 12.dp
+        val usableWidth = (stageWidth - horizontalPadding * 2).coerceAtLeast(220.dp)
+        val slotCount = currentOrder.size.coerceAtLeast(3)
+        val slotWidth = usableWidth / slotCount
+        val bottleWidth = (slotWidth * 0.78f).coerceIn(58.dp, 102.dp)
+        val bottleHeight = (bottleWidth * 1.98f).coerceIn(124.dp, 204.dp)
+        val stageHeight = bottleHeight + 76.dp
+
+        val slotWidthPx = with(density) { slotWidth.toPx() }
+        val hoveredTargetSlot: Int? = draggingSlot?.let { origin ->
+            val centerPx = origin * slotWidthPx + slotWidthPx / 2f + dragOffsetX
+            (centerPx / slotWidthPx).toInt().coerceIn(0, slotCount - 1)
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(stageHeight)
+        ) {
+            // 3D Perspective Shelf & Glowing Coaster Pads
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(92.dp)
+                    .align(Alignment.BottomCenter)
+            ) {
+                draw3DShelf(
+                    slotCount = slotCount,
+                    selectedIndex = selectedIndex,
+                    hoveredTargetSlot = hoveredTargetSlot,
+                    draggingSlot = draggingSlot,
+                    lastSwapIndices = lastSwapIndices,
+                    theme = theme
+                )
+            }
+
+            // Slot number markers on the front bevel of the 3D shelf
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontalPadding)
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 11.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                for (slot in 0 until slotCount) {
+                    val isSlotHighlighted = selectedIndex == slot || hoveredTargetSlot == slot
+                    val isSwappedSlot = lastSwapIndices?.let { it.first == slot || it.second == slot } == true
+                    Box(
+                        modifier = Modifier.width(slotWidth),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "${slot + 1}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = when {
+                                isSlotHighlighted -> theme.primaryAccent
+                                isSwappedSlot -> Color.White
+                                else -> Color.White.copy(alpha = 0.52f)
+                            }
+                        )
+                    }
+                }
+            }
+
+            // Keyed 3D Objects supporting BOTH Drag-to-Swap and Tap-to-Swap
+            currentOrder.forEachIndexed { slotIndex, bottleColor ->
+                key(bottleColor) {
+                    val isDragging = draggingSlot == slotIndex
+                    val isHoveredTarget = hoveredTargetSlot == slotIndex && draggingSlot != null && draggingSlot != slotIndex
+                    val isSelected = selectedIndex == slotIndex || isDragging
+                    val wasRecentlySwapped = lastSwapIndices?.let {
+                        it.first == slotIndex || it.second == slotIndex
+                    } == true
+
+                    val targetX = horizontalPadding + slotWidth * slotIndex + (slotWidth - bottleWidth) / 2f
+                    val animatedX by animateDpAsState(
+                        targetValue = targetX,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        label = "object_x_${bottleColor.name}"
+                    )
+
+                    val liftY by animateDpAsState(
+                        targetValue = when {
+                            isDragging -> (-28).dp
+                            isSelected -> (-22).dp
+                            isHoveredTarget -> (-8).dp
+                            else -> 0.dp
+                        },
+                        animationSpec = spring(
+                            dampingRatio = 0.58f,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "object_lift_${bottleColor.name}"
+                    )
+
+                    val scale by animateFloatAsState(
+                        targetValue = when {
+                            isDragging -> 1.18f
+                            isSelected -> 1.12f
+                            isHoveredTarget -> 1.06f
+                            else -> 1f
+                        },
+                        animationSpec = spring(
+                            dampingRatio = 0.55f,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "object_scale_${bottleColor.name}"
+                    )
+
+                    val centerOffset = (slotCount - 1) / 2f
+                    val perspectiveYaw by animateFloatAsState(
+                        targetValue = when {
+                            isDragging -> (dragOffsetX / 18f).coerceIn(-18f, 18f)
+                            isSelected -> swayAngle
+                            else -> (slotIndex - centerOffset) * -5.5f
+                        },
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "object_yaw_${bottleColor.name}"
+                    )
+
+                    val tiltX by animateFloatAsState(
+                        targetValue = if (isSelected) -9f else 0f,
+                        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                        label = "object_tilt_${bottleColor.name}"
+                    )
+
+                    val slotLabel = stringResource(
+                        R.string.cd_bottle_format,
+                        bottleColor.displayName,
+                        slotIndex + 1
+                    ) + if (isSelected) stringResource(R.string.cd_selected_suffix) else ""
+
+                    CollectibleObject3D(
+                        objectShape = objectShape,
+                        bottleColor = bottleColor,
+                        levelVariant = levelNumber,
+                        isSelected = isSelected || isHoveredTarget,
+                        isHighlightedSwap = wasRecentlySwapped,
+                        highlightRingColor = if (isHoveredTarget) theme.primaryAccent else theme.secondaryAccent,
+                        fizzPhase = fizzPhase,
+                        liftFraction = if (isSelected) 1f else 0f,
+                        rotationYDeg = perspectiveYaw,
+                        rotationXDeg = tiltX,
+                        scale = scale,
+                        dragTranslationX = if (isDragging) dragOffsetX else 0f,
+                        dragTranslationY = if (isDragging) dragOffsetY.coerceIn(-80f, 36f) else 0f,
+                        enabled = !isInteractionLocked,
+                        contentDescription = slotLabel,
+                        onClick = { onBottleTap(slotIndex) },
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .offset(x = animatedX, y = (-38).dp + liftY)
+                            .size(width = bottleWidth, height = bottleHeight)
+                            .zIndex(
+                                when {
+                                    isDragging -> 20f
+                                    isSelected -> 12f
+                                    wasRecentlySwapped -> 5f
+                                    else -> 1f
+                                }
+                            )
+                            .pointerInput(slotIndex, isInteractionLocked, slotCount) {
+                                if (isInteractionLocked) return@pointerInput
+                                detectDragGestures(
+                                    onDragStart = {
+                                        draggingSlot = slotIndex
+                                        dragOffsetX = 0f
+                                        dragOffsetY = 0f
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        dragOffsetX += dragAmount.x
+                                        dragOffsetY += dragAmount.y
+                                    },
+                                    onDragEnd = {
+                                        val target = hoveredTargetSlot
+                                        draggingSlot = null
+                                        dragOffsetX = 0f
+                                        dragOffsetY = 0f
+                                        if (target != null && target != slotIndex) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onDirectSwap(slotIndex, target)
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        draggingSlot = null
+                                        dragOffsetX = 0f
+                                        dragOffsetY = 0f
+                                    }
+                                )
+                            }
+                            .testTag("bottle_slot_$slotIndex")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollectibleObject3D(
+    objectShape: ObjectShape,
+    bottleColor: BottleColor,
+    levelVariant: Int,
+    isSelected: Boolean,
+    isHighlightedSwap: Boolean,
+    highlightRingColor: Color,
+    fizzPhase: Float,
+    liftFraction: Float,
+    rotationYDeg: Float,
+    rotationXDeg: Float,
+    scale: Float,
+    dragTranslationX: Float,
+    dragTranslationY: Float,
+    enabled: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current.density
+    val interactionSource = remember { MutableInteractionSource() }
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                translationX = dragTranslationX
+                translationY = dragTranslationY
+                scaleX = scale
+                scaleY = scale
+                rotationY = rotationYDeg
+                rotationX = rotationXDeg
+                cameraDistance = 14f * density
+            }
+            .clip(RoundedCornerShape(18.dp))
+            .semantics {
+                this.contentDescription = contentDescription
+            }
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                interactionSource = interactionSource,
+                indication = ripple(bounded = true, color = highlightRingColor),
+                onClick = onClick
+            )
+            .padding(horizontal = 2.dp, vertical = 2.dp)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            draw3DCollectibleObject(
+                shape = objectShape,
+                bottleColor = bottleColor,
+                levelVariant = levelVariant,
+                isSelected = isSelected,
+                isHighlightedSwap = isHighlightedSwap,
+                highlightRingColor = highlightRingColor,
+                fizzPhase = fizzPhase,
+                liftFraction = liftFraction
+            )
+        }
+    }
+}
+
+@Composable
+fun SecretVault3DRow(
+    secretOrder: List<BottleColor>,
+    objectShape: ObjectShape,
+    levelNumber: Int,
+    isRevealed: Boolean,
+    theme: GameTheme,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = theme.surface.copy(alpha = 0.86f),
+        tonalElevation = 4.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            secretOrder.forEachIndexed { idx, bottleColor ->
+                SecretVaultPod(
+                    bottleColor = bottleColor,
+                    objectShape = objectShape,
+                    levelNumber = levelNumber,
+                    isRevealed = isRevealed,
+                    staggerIndex = idx,
+                    theme = theme
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SecretVaultPod(
+    bottleColor: BottleColor,
+    objectShape: ObjectShape,
+    levelNumber: Int,
+    isRevealed: Boolean,
+    staggerIndex: Int,
+    theme: GameTheme
+) {
+    val density = LocalDensity.current.density
+    val flipRotation by animateFloatAsState(
+        targetValue = if (isRevealed) 180f else 0f,
+        animationSpec = tween(
+            durationMillis = 520,
+            delayMillis = staggerIndex * 85,
+            easing = FastOutSlowInEasing
+        ),
+        label = "vault_flip_$staggerIndex"
+    )
+    val showFrontRevealed = flipRotation > 90f
+
+    Box(
+        modifier = Modifier
+            .size(width = 44.dp, height = 54.dp)
+            .graphicsLayer {
+                rotationY = flipRotation
+                cameraDistance = 12f * density
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        if (!showFrontRevealed) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(theme.surfaceElevated, theme.bgBottom)
+                    ),
+                    cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                    size = size
+                )
+                drawRoundRect(
+                    color = theme.secondaryAccent.copy(alpha = 0.45f),
+                    cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                    style = Stroke(width = 1.4.dp.toPx())
+                )
+                val silW = w * 0.40f
+                val silX = (w - silW) / 2f
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.08f),
+                    topLeft = Offset(silX, h * 0.22f),
+                    size = Size(silW, h * 0.62f),
+                    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                )
+            }
+            Text(
+                text = "?",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = theme.secondaryAccent.copy(alpha = 0.92f)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { rotationY = 180f },
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize().padding(3.dp)) {
+                    draw3DCollectibleObject(
+                        shape = objectShape,
+                        bottleColor = bottleColor,
+                        levelVariant = levelNumber,
+                        isSelected = false,
+                        isHighlightedSwap = false,
+                        highlightRingColor = theme.primaryAccent,
+                        fizzPhase = 0.3f,
+                        liftFraction = 0f,
+                        isCompact = true
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun DrawScope.draw3DShelf(
+    slotCount: Int,
+    selectedIndex: Int?,
+    hoveredTargetSlot: Int?,
+    draggingSlot: Int?,
+    lastSwapIndices: Pair<Int, Int>?,
+    theme: GameTheme
+) {
+    val w = size.width
+    val h = size.height
+    val topY = h * 0.14f
+    val frontEdgeY = h * 0.62f
+    val bottomY = h * 0.94f
+    val inset = w * 0.045f
+
+    drawOval(
+        brush = Brush.radialGradient(
+            colors = listOf(Color.Black.copy(alpha = 0.60f), Color.Transparent),
+            center = Offset(w / 2f, h * 0.90f),
+            radius = w * 0.52f
+        ),
+        topLeft = Offset(0f, h * 0.72f),
+        size = Size(w, h * 0.28f)
+    )
+
+    val topPlane = Path().apply {
+        moveTo(inset, topY)
+        lineTo(w - inset, topY)
+        lineTo(w, frontEdgeY)
+        lineTo(0f, frontEdgeY)
+        close()
+    }
+    drawPath(
+        path = topPlane,
+        brush = Brush.verticalGradient(
+            colors = listOf(theme.shelfTop.copy(alpha = 0.92f), theme.shelfTop),
+            startY = topY,
+            endY = frontEdgeY
+        )
+    )
+
+    drawLine(
+        color = Color.White.copy(alpha = 0.30f),
+        start = Offset(0f, frontEdgeY),
+        end = Offset(w, frontEdgeY),
+        strokeWidth = 2.dp.toPx()
+    )
+
+    val frontBevel = Path().apply {
+        addRoundRect(
+            RoundRect(
+                rect = Rect(0f, frontEdgeY, w, bottomY),
+                bottomLeft = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                bottomRight = CornerRadius(12.dp.toPx(), 12.dp.toPx())
+            )
+        )
+    }
+    drawPath(
+        path = frontBevel,
+        brush = Brush.verticalGradient(
+            colors = listOf(theme.shelfFront, theme.shelfBottom),
+            startY = frontEdgeY,
+            endY = bottomY
+        )
+    )
+
+    drawPath(
+        path = frontBevel,
+        color = theme.border.copy(alpha = 0.6f),
+        style = Stroke(width = 1.dp.toPx())
+    )
+
+    val padHorizontalMargin = w * 0.03f
+    val padSlotWidth = (w - padHorizontalMargin * 2) / slotCount
+    val coasterCenterY = (topY + frontEdgeY) * 0.54f
+    for (i in 0 until slotCount) {
+        val cx = padHorizontalMargin + padSlotWidth * i + padSlotWidth / 2f
+        val rx = (padSlotWidth * 0.34f).coerceAtMost(38.dp.toPx())
+        val ry = 9.dp.toPx()
+        val isHover = hoveredTargetSlot == i && draggingSlot != null && draggingSlot != i
+        val isSel = selectedIndex == i || draggingSlot == i
+        val isSwap = lastSwapIndices?.let { it.first == i || it.second == i } == true
+
+        if (isHover || isSel || isSwap) {
+            val glowColor = when {
+                isHover -> theme.primaryAccent
+                isSel -> theme.secondaryAccent
+                else -> Color.White
+            }
+            drawOval(
+                color = glowColor.copy(alpha = if (isHover) 0.50f else if (isSel) 0.36f else 0.14f),
+                topLeft = Offset(cx - rx * 1.2f, coasterCenterY - ry * 1.35f),
+                size = Size(rx * 2.4f, ry * 2.7f)
+            )
+        }
+
+        drawOval(
+            brush = Brush.verticalGradient(
+                colors = listOf(theme.bgBottom.copy(alpha = 0.88f), theme.surfaceElevated),
+                startY = coasterCenterY - ry,
+                endY = coasterCenterY + ry
+            ),
+            topLeft = Offset(cx - rx, coasterCenterY - ry),
+            size = Size(rx * 2f, ry * 2f)
+        )
+        drawOval(
+            color = when {
+                isHover -> theme.primaryAccent
+                isSel -> theme.secondaryAccent
+                else -> Color.White.copy(alpha = 0.20f)
+            },
+            topLeft = Offset(cx - rx, coasterCenterY - ry),
+            size = Size(rx * 2f, ry * 2f),
+            style = Stroke(width = if (isHover || isSel) 2.dp.toPx() else 1.dp.toPx())
+        )
+    }
+}
