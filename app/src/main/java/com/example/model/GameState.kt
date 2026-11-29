@@ -43,6 +43,8 @@ data class GameState(
     val preSwapDigits: List<Int>? = null,
     val pinnedIndices: Set<Int> = emptySet(),
     val slotClues: Map<Int, SlotClueStatus> = emptyMap(),
+    val eliminatedDigits: Set<Int> = emptySet(),
+    val revealedCodeDigits: Map<Int, Int> = emptyMap(),
     val clues: ClueHelpersState = ClueHelpersState(),
     val lastExactCount: Int? = null,
     val lastMisplacedCount: Int? = null,

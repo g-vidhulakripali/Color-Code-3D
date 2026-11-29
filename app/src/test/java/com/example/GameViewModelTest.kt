@@ -77,6 +77,46 @@ class GameViewModelTest {
     }
 
     @Test
+    fun numberModeClues_revealExactDigit_inCodeDigit_andRuleOutWrongDigits() {
+        val storage = InMemoryGameProgressStorage().apply {
+            saveUnlockedLevel(PuzzleType.NUMBERS, 7)
+        }
+        val viewModel = GameViewModel(storage = storage, startTicker = false)
+        viewModel.selectLevel(PuzzleType.NUMBERS, 7)
+
+        // 1. Reveal # gives away exact digit at selected/first slot and locks it
+        viewModel.onBottleTapped(1)
+        val beforeReveal = viewModel.uiState.value
+        val pinBefore = beforeReveal.clues.pinpointRemaining
+        viewModel.usePinpointClue()
+        val afterReveal = viewModel.uiState.value
+        assertEquals(pinBefore - 1, afterReveal.clues.pinpointRemaining)
+        assertTrue(1 in afterReveal.pinnedIndices)
+        assertEquals(afterReveal.secretDigits[1], afterReveal.currentDigits[1])
+        assertEquals(SlotClueStatus.EXACT, afterReveal.slotClues[1])
+
+        // 2. In Code immediately reveals a digit present in secretDigits without arming radar
+        val inCodeBefore = afterReveal.clues.radarRemaining
+        viewModel.toggleRadarClue()
+        val afterInCode = viewModel.uiState.value
+        assertFalse(afterInCode.clues.radarArmed)
+        assertEquals(inCodeBefore - 1, afterInCode.clues.radarRemaining)
+        assertEquals(1, afterInCode.revealedCodeDigits.size)
+        val (revealedDigit, revealedCount) = afterInCode.revealedCodeDigits.entries.first()
+        assertTrue(revealedDigit in afterInCode.secretDigits)
+        assertEquals(afterInCode.secretDigits.count { it == revealedDigit }, revealedCount)
+
+        // 3. Rule Out eliminates up to 3 wrong digits not in the secret code
+        val ruleOutBefore = afterInCode.clues.smartSwapRemaining
+        viewModel.useSmartSwapClue()
+        val afterRuleOut = viewModel.uiState.value
+        assertEquals(ruleOutBefore - 1, afterRuleOut.clues.smartSwapRemaining)
+        assertTrue(afterRuleOut.eliminatedDigits.isNotEmpty())
+        assertTrue(afterRuleOut.eliminatedDigits.size <= 3)
+        assertTrue(afterRuleOut.eliminatedDigits.all { it !in afterRuleOut.secretDigits })
+    }
+
+    @Test
     fun hatTrickLevel1000_requiresThreeConsecutiveRoundWins_onBothSides() {
         val storage = InMemoryGameProgressStorage().apply {
             saveUnlockedLevel(PuzzleType.COLORS, 787)

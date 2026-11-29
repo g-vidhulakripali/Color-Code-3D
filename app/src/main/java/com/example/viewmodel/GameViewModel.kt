@@ -622,18 +622,31 @@ class GameViewModel(
             if (state.isGameOver || state.clues.pinpointRemaining <= 0) return@update state
 
             if (state.effectivePuzzleType == PuzzleType.NUMBERS) {
-                val targetIdx = state.currentDigits.indices.firstOrNull { idx ->
-                    idx !in state.pinnedIndices && state.currentDigits[idx] != state.secretDigits[idx]
-                } ?: state.currentDigits.indices.firstOrNull { it !in state.pinnedIndices }
+                val targetIdx = state.selectedIndex
+                    ?.takeIf { idx ->
+                        idx in state.currentDigits.indices &&
+                            idx !in state.pinnedIndices &&
+                            state.currentDigits[idx] != state.secretDigits[idx]
+                    }
+                    ?: state.currentDigits.indices.firstOrNull { idx ->
+                        idx !in state.pinnedIndices && state.currentDigits[idx] != state.secretDigits[idx]
+                    }
+                    ?: state.currentDigits.indices.firstOrNull { it !in state.pinnedIndices }
                     ?: return@update state
 
                 val exactDigit = state.secretDigits[targetIdx]
                 val updatedDigits = state.currentDigits.toMutableList().apply {
                     this[targetIdx] = exactDigit
                 }
+                val newPinned = state.pinnedIndices + targetIdx
+                val nextUnpinned = ((targetIdx + 1) until updatedDigits.size)
+                    .firstOrNull { it !in newPinned }
+                    ?: updatedDigits.indices.firstOrNull { it !in newPinned }
+
                 return@update state.copy(
                     currentDigits = updatedDigits,
-                    pinnedIndices = state.pinnedIndices + targetIdx,
+                    selectedIndex = nextUnpinned,
+                    pinnedIndices = newPinned,
                     slotClues = state.slotClues + (targetIdx to SlotClueStatus.EXACT),
                     clues = state.clues.copy(
                         pinpointRemaining = state.clues.pinpointRemaining - 1,
@@ -642,7 +655,7 @@ class GameViewModel(
                     preSwapShelfOrder = null,
                     preSwapSpareOrder = null,
                     preSwapDigits = null,
-                    bannerStatusMessage = "Pinpoint locked digit $exactDigit in slot ${targetIdx + 1}!"
+                    bannerStatusMessage = "Clue: Slot ${targetIdx + 1} is $exactDigit (locked)!"
                 )
             }
 
@@ -690,6 +703,62 @@ class GameViewModel(
     fun toggleRadarClue() {
         _uiState.update { state ->
             if (state.isGameOver || state.clues.radarRemaining <= 0) return@update state
+
+            if (state.effectivePuzzleType == PuzzleType.NUMBERS) {
+                val pinnedDigits = state.pinnedIndices.mapNotNull { state.secretDigits.getOrNull(it) }.toSet()
+                val unrevealedDigits = state.secretDigits.distinct().filter { it !in state.revealedCodeDigits.keys }
+                val unpinnedUnrevealed = unrevealedDigits.filter { it !in pinnedDigits }
+                val chosenDigit = (unpinnedUnrevealed.ifEmpty { unrevealedDigits }).shuffled().firstOrNull()
+
+                if (chosenDigit != null) {
+                    val freq = state.secretDigits.count { it == chosenDigit }
+                    val msg = if (freq > 1) {
+                        "Clue: Digit $chosenDigit is in the code (${freq}x)!"
+                    } else {
+                        "Clue: Digit $chosenDigit is in the code!"
+                    }
+                    return@update state.copy(
+                        revealedCodeDigits = state.revealedCodeDigits + (chosenDigit to freq),
+                        clues = state.clues.copy(
+                            radarRemaining = state.clues.radarRemaining - 1,
+                            radarArmed = false
+                        ),
+                        bannerStatusMessage = msg
+                    )
+                }
+
+                val fallbackSlot = state.currentDigits.indices.firstOrNull { idx ->
+                    idx !in state.pinnedIndices && state.currentDigits[idx] != state.secretDigits[idx]
+                } ?: state.currentDigits.indices.firstOrNull { it !in state.pinnedIndices }
+                if (fallbackSlot != null) {
+                    val exactDigit = state.secretDigits[fallbackSlot]
+                    val updatedDigits = state.currentDigits.toMutableList().apply {
+                        this[fallbackSlot] = exactDigit
+                    }
+                    val newPinned = state.pinnedIndices + fallbackSlot
+                    val nextUnpinned = ((fallbackSlot + 1) until updatedDigits.size)
+                        .firstOrNull { it !in newPinned }
+                        ?: updatedDigits.indices.firstOrNull { it !in newPinned }
+                    return@update state.copy(
+                        currentDigits = updatedDigits,
+                        selectedIndex = nextUnpinned,
+                        pinnedIndices = newPinned,
+                        slotClues = state.slotClues + (fallbackSlot to SlotClueStatus.EXACT),
+                        clues = state.clues.copy(
+                            radarRemaining = state.clues.radarRemaining - 1,
+                            radarArmed = false
+                        ),
+                        preSwapShelfOrder = null,
+                        preSwapSpareOrder = null,
+                        preSwapDigits = null,
+                        bannerStatusMessage = "Clue: Slot ${fallbackSlot + 1} is $exactDigit!"
+                    )
+                }
+                return@update state.copy(
+                    bannerStatusMessage = "Every digit is already revealed!"
+                )
+            }
+
             val selected = state.selectedIndex
             if (!state.clues.radarArmed && selected != null && selected in state.currentOrder.indices) {
                 return@update applyRadarScan(state, selected)
@@ -758,16 +827,35 @@ class GameViewModel(
             if (state.isGameOver || state.clues.smartSwapRemaining <= 0) return@update state
 
             if (state.effectivePuzzleType == PuzzleType.NUMBERS) {
-                val candidateSlot = state.currentDigits.indices.firstOrNull { idx ->
-                    idx !in state.pinnedIndices && state.currentDigits[idx] != state.secretDigits[idx]
-                } ?: return@update state
-                val exactDigit = state.secretDigits[candidateSlot]
-                val updatedDigits = state.currentDigits.toMutableList().apply {
-                    this[candidateSlot] = exactDigit
+                val secretSet = state.secretDigits.toSet()
+                val candidates = (0..9).filter { it !in secretSet && it !in state.eliminatedDigits }
+                val picked = candidates.shuffled().take(3).sorted()
+                if (picked.isNotEmpty()) {
+                    val plural = if (picked.size == 1) "" else "s"
+                    return@update state.copy(
+                        eliminatedDigits = state.eliminatedDigits + picked,
+                        clues = state.clues.copy(
+                            smartSwapRemaining = state.clues.smartSwapRemaining - 1,
+                            radarArmed = false
+                        ),
+                        bannerStatusMessage = "Ruled out wrong digit$plural: ${picked.joinToString(", ")}"
+                    )
                 }
+
+                val fallbackSlot = state.currentDigits.indices.firstOrNull { idx ->
+                    idx !in state.pinnedIndices && state.currentDigits[idx] != state.secretDigits[idx]
+                } ?: state.currentDigits.indices.firstOrNull { it !in state.pinnedIndices }
+                    ?: return@update state.copy(bannerStatusMessage = "Every wrong digit is already ruled out!")
+
+                val exactDigit = state.secretDigits[fallbackSlot]
+                val updatedDigits = state.currentDigits.toMutableList().apply {
+                    this[fallbackSlot] = exactDigit
+                }
+                val newPinned = state.pinnedIndices + fallbackSlot
                 return@update state.copy(
                     currentDigits = updatedDigits,
-                    slotClues = state.slotClues + (candidateSlot to SlotClueStatus.EXACT),
+                    pinnedIndices = newPinned,
+                    slotClues = state.slotClues + (fallbackSlot to SlotClueStatus.EXACT),
                     clues = state.clues.copy(
                         smartSwapRemaining = state.clues.smartSwapRemaining - 1,
                         radarArmed = false
@@ -775,7 +863,7 @@ class GameViewModel(
                     preSwapShelfOrder = null,
                     preSwapSpareOrder = null,
                     preSwapDigits = null,
-                    bannerStatusMessage = "Hint revealed digit $exactDigit in slot ${candidateSlot + 1}!"
+                    bannerStatusMessage = "Wrong digits cleared! Slot ${fallbackSlot + 1} is $exactDigit!"
                 )
             }
 
@@ -1058,6 +1146,8 @@ class GameViewModel(
             preSwapDigits = null,
             pinnedIndices = emptySet(),
             slotClues = emptyMap(),
+            eliminatedDigits = emptySet(),
+            revealedCodeDigits = emptyMap(),
             clues = helperCounts,
             lastExactCount = null,
             lastMisplacedCount = null,

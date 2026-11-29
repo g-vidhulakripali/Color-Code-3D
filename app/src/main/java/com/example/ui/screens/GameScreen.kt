@@ -53,6 +53,8 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PushPin
@@ -61,6 +63,7 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.TrackChanges
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -103,6 +106,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -359,6 +363,8 @@ fun GameScreen(
                             theme = theme,
                             primaryAccent = primaryAccent,
                             enabled = !state.isGameOver && state.hasHeartsAvailable,
+                            eliminatedDigits = state.eliminatedDigits,
+                            revealedCodeDigits = state.revealedCodeDigits,
                             onDigitTap = { digit ->
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 viewModel.setDigitAtSelected(digit)
@@ -935,6 +941,8 @@ private fun DigitEntryKeypad(
     theme: GameTheme,
     primaryAccent: Color,
     enabled: Boolean,
+    eliminatedDigits: Set<Int>,
+    revealedCodeDigits: Map<Int, Int>,
     onDigitTap: (Int) -> Unit
 ) {
     Surface(
@@ -957,25 +965,66 @@ private fun DigitEntryKeypad(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     range.forEach { digit ->
+                        val isEliminated = digit in eliminatedDigits
+                        val revealedCount = revealedCodeDigits[digit]
+                        val isRevealedInCode = revealedCount != null
+                        val keyEnabled = enabled && !isEliminated
+
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = if (enabled) theme.surfaceElevated else theme.surface,
-                            border = BorderStroke(1.dp, primaryAccent.copy(alpha = if (enabled) 0.45f else 0.18f)),
+                            color = when {
+                                isEliminated -> theme.surface.copy(alpha = 0.48f)
+                                !enabled -> theme.surface
+                                isRevealedInCode -> theme.successAccent.copy(alpha = if (theme.isLight) 0.14f else 0.20f)
+                                else -> theme.surfaceElevated
+                            },
+                            border = BorderStroke(
+                                width = if (isRevealedInCode && !isEliminated) 1.6.dp else 1.dp,
+                                color = when {
+                                    isEliminated -> theme.border.copy(alpha = 0.30f)
+                                    isRevealedInCode -> theme.successAccent.copy(alpha = 0.85f)
+                                    enabled -> primaryAccent.copy(alpha = 0.45f)
+                                    else -> primaryAccent.copy(alpha = 0.18f)
+                                }
+                            ),
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .minimumInteractiveComponentSize()
-                                .clickable(enabled = enabled) { onDigitTap(digit) }
+                                .clickable(enabled = keyEnabled) { onDigitTap(digit) }
                                 .testTag("digit_pad_$digit")
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = "$digit",
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = if (enabled) theme.textPrimary else theme.textMuted,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        textDecoration = if (isEliminated) TextDecoration.LineThrough else TextDecoration.None
+                                    ),
+                                    color = when {
+                                        isEliminated -> theme.textMuted.copy(alpha = 0.45f)
+                                        isRevealedInCode && enabled -> theme.successAccent
+                                        enabled -> theme.textPrimary
+                                        else -> theme.textMuted
+                                    },
                                     maxLines = 1,
                                     softWrap = false
                                 )
+                                if (revealedCount != null && !isEliminated) {
+                                    Text(
+                                        text = if (revealedCount > 1) "${revealedCount}x" else "✓",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        ),
+                                        color = theme.successAccent,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(end = 4.dp, top = 2.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -993,14 +1042,16 @@ private fun ClueHelpersBar(
     onToggleRadar: () -> Unit,
     onSmartSwap: () -> Unit
 ) {
+    val isNumbers = state.effectivePuzzleType == PuzzleType.NUMBERS
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         ClueHelperChip(
-            icon = Icons.Filled.PushPin,
-            label = "Pinpoint",
+            icon = if (isNumbers) Icons.Filled.Key else Icons.Filled.PushPin,
+            label = if (isNumbers) "Reveal #" else "Pinpoint",
             count = state.clues.pinpointRemaining,
             isActive = false,
             enabled = !state.isGameOver && state.hasHeartsAvailable && state.clues.pinpointRemaining > 0,
@@ -1012,12 +1063,16 @@ private fun ClueHelpersBar(
                 .testTag("clue_pinpoint_button")
         )
         ClueHelperChip(
-            icon = Icons.Filled.TrackChanges,
-            label = if (state.clues.radarArmed) "Tap Slot" else "Radar",
+            icon = if (isNumbers) Icons.Filled.Lightbulb else Icons.Filled.TrackChanges,
+            label = when {
+                isNumbers -> "In Code"
+                state.clues.radarArmed -> "Tap Slot"
+                else -> "Radar"
+            },
             count = state.clues.radarRemaining,
-            isActive = state.clues.radarArmed,
+            isActive = !isNumbers && state.clues.radarArmed,
             enabled = !state.isGameOver && state.hasHeartsAvailable && state.clues.radarRemaining > 0,
-            accentColor = theme.secondaryAccent,
+            accentColor = if (isNumbers) theme.successAccent else theme.secondaryAccent,
             theme = theme,
             onClick = onToggleRadar,
             modifier = Modifier
@@ -1025,12 +1080,12 @@ private fun ClueHelpersBar(
                 .testTag("clue_radar_button")
         )
         ClueHelperChip(
-            icon = Icons.Filled.AutoFixHigh,
-            label = "Hint Swap",
+            icon = if (isNumbers) Icons.Filled.VisibilityOff else Icons.Filled.AutoFixHigh,
+            label = if (isNumbers) "Rule Out" else "Hint Swap",
             count = state.clues.smartSwapRemaining,
             isActive = false,
             enabled = !state.isGameOver && state.hasHeartsAvailable && state.clues.smartSwapRemaining > 0,
-            accentColor = theme.successAccent,
+            accentColor = if (isNumbers) theme.secondaryAccent else theme.successAccent,
             theme = theme,
             onClick = onSmartSwap,
             modifier = Modifier
@@ -1950,7 +2005,7 @@ private fun HowToPlayDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 RuleLine("1", "Play 2,000 total levels across two separate 1,000-level modes: 1,000 Color Bottle levels and 1,000 Number Lock levels — each ending in a Level 1000 3-Round Hat-Trick Finale!", theme)
                 RuleLine("2", "In Color Bottles, drag any 3D bottle onto another or tap two to swap. In Number Locks (including Level 7's 7855 challenge), use the 0–9 pad or drag slots to swap!", theme)
-                RuleLine("3", "Use Clue Helpers anytime: Pinpoint locks 1 exact spot, Radar scans a slot, and Hint Swap places 1 right item!", theme)
+                RuleLine("3", "Clues adapt to each mode: in Color Bottles use Pinpoint, Radar, and Hint Swap; in Number Locks use Reveal # to give an exact locked digit, In Code to highlight a true code digit on the keypad, and Rule Out to cross off wrong digits!", theme)
                 RuleLine("4", "Previous moves stay pinned below the board. Open the top-left Menu to switch between both 1,000-level tracks, pick Dark or Light themes, unlock all levels on either side after Level 786, and manage Cloud Save.", theme)
             }
         },
