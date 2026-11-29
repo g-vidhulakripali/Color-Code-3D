@@ -80,7 +80,6 @@ import com.example.model.GameTheme
 import com.example.model.ObjectShape
 import com.example.model.PuzzleType
 import com.example.model.SlotClueStatus
-import com.example.ui.theme.NeutralTextSecondary
 
 @Composable
 fun BottleShelf3DStage(
@@ -208,8 +207,10 @@ fun BottleShelf3DStage(
                                 color = when {
                                     isPinned -> theme.primaryAccent
                                     isSlotHighlighted -> theme.secondaryAccent
-                                    else -> Color.White.copy(alpha = 0.56f)
-                                }
+                                    else -> theme.textSecondary.copy(alpha = 0.85f)
+                                },
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -430,7 +431,9 @@ private fun SpareDecoyTray(
             Text(
                 text = "SPARE DECOY",
                 style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
-                color = NeutralTextSecondary
+                color = theme.textSecondary,
+                maxLines = 1,
+                softWrap = false
             )
             spareOrder.forEachIndexed { idx, bottleColor ->
                 val unifiedIdx = shelfCount + idx
@@ -473,7 +476,7 @@ private fun PinBadge(theme: GameTheme) {
         Icon(
             imageVector = Icons.Filled.Lock,
             contentDescription = "Pinned",
-            tint = Color(0xFF141000),
+            tint = theme.onPrimaryAccent,
             modifier = Modifier
                 .padding(3.dp)
                 .size(11.dp)
@@ -496,6 +499,8 @@ private fun RadarClueBadge(status: SlotClueStatus, theme: GameTheme) {
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.ExtraBold),
             color = Color(0xFF101018),
+            maxLines = 1,
+            softWrap = false,
             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
         )
     }
@@ -510,7 +515,9 @@ private fun RadarTargetPulseChip(theme: GameTheme) {
         Text(
             text = "SCAN",
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.ExtraBold),
-            color = Color(0xFF041C24),
+            color = Color.White,
+            maxLines = 1,
+            softWrap = false,
             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
         )
     }

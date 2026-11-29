@@ -225,12 +225,13 @@ test("Rejects invalid fields, shadow fields, immutable mutations, and future tim
     })
   );
 
-  // Split Number + Color campaign fields: valid updates succeed, invalid bounds/mode fail
+  // Split Number + Color campaign fields & Light Mode theme: valid updates succeed
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       numberUnlockedLevel: 787,
       numberLevelStars: { "1": 3, "7": 3 },
       activeMode: "NUMBERS",
+      selectedTheme: "DAYLIGHT_STUDIO",
       totalStars: 5400,
       updatedAt: new Date(Date.now() - 400),
     })

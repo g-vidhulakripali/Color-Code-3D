@@ -40,8 +40,8 @@
         },
         "selectedTheme": {
           "type": "string",
-          "enum": ["NEON_ARCADE", "CYBER_LAB", "SUNSET_LOUNGE", "CANDY_POP"],
-          "description": "Active Color Code 3D theme identifier."
+          "enum": ["NEON_ARCADE", "CYBER_LAB", "SUNSET_LOUNGE", "CANDY_POP", "DAYLIGHT_STUDIO", "MINT_BREEZE", "PEACH_SORBET", "LAVENDER_SKY"],
+          "description": "Active Color Code 3D theme identifier (dark and light themes)."
         },
         "hearts": {
           "type": "integer",

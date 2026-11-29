@@ -9,7 +9,7 @@ enum class DifficultyTier(val label: String) {
     EASY("Chill"),
     MEDIUM("Normal"),
     HARD("Hard"),
-    EXPERT("Expert"),
+    EXPERT("Extra Hard"),
     BOSS("Boss"),
     HAT_TRICK("Hat-Trick")
 }

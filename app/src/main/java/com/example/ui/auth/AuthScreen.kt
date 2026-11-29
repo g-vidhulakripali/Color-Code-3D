@@ -294,7 +294,9 @@ fun AuthScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
                         text = stringResource(R.string.auth_signing_in),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                        softWrap = false
                     )
                 } else {
                     Icon(
@@ -308,7 +310,9 @@ fun AuthScreen(
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 0.5.sp
-                        )
+                        ),
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }

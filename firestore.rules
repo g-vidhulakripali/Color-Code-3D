@@ -26,7 +26,10 @@ service cloud.firestore {
     }
 
     function isValidTheme(theme) {
-      return theme in ['NEON_ARCADE', 'CYBER_LAB', 'SUNSET_LOUNGE', 'CANDY_POP'];
+      return theme in [
+        'NEON_ARCADE', 'CYBER_LAB', 'SUNSET_LOUNGE', 'CANDY_POP',
+        'DAYLIGHT_STUDIO', 'MINT_BREEZE', 'PEACH_SORBET', 'LAVENDER_SKY'
+      ];
     }
 
     function isValidPuzzleMode(mode) {

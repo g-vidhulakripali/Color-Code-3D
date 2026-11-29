@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.app.Activity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -79,6 +80,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -96,6 +98,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -103,8 +106,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.model.DifficultyTier
 import com.example.model.GameState
 import com.example.model.GameTheme
 import com.example.model.LevelsRepository
@@ -115,9 +120,7 @@ import com.example.ui.components.GameBurgerDrawer
 import com.example.ui.components.Mini3DBottleDot
 import com.example.ui.components.SecretVault3DRow
 import com.example.ui.components.drawerDifficultyColor
-import com.example.ui.theme.NeutralTextMuted
-import com.example.ui.theme.NeutralTextPrimary
-import com.example.ui.theme.NeutralTextSecondary
+import com.example.ui.components.drawerDifficultyIcon
 import com.example.viewmodel.CloudSyncStatus
 import com.example.viewmodel.GameViewModel
 import kotlinx.coroutines.delay
@@ -143,6 +146,17 @@ fun GameScreen(
     var dismissedFailedDialogVersion by remember { mutableIntStateOf(-1) }
 
     val theme = state.selectedTheme
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window
+            if (window != null) {
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = theme.isLight
+                controller.isAppearanceLightNavigationBars = theme.isLight
+            }
+        }
+    }
     val bgTop by animateColorAsState(theme.bgTop, tween(400), label = "bg_top")
     val bgBottom by animateColorAsState(theme.bgBottom, tween(400), label = "bg_bottom")
     val spotlight by animateColorAsState(theme.spotlight, tween(400), label = "spotlight")
@@ -326,14 +340,15 @@ fun GameScreen(
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (!state.hasHeartsAvailable) {
-                                Color(0xFFFF7A9E)
+                                if (theme.isLight) Color(0xFFBE123C) else Color(0xFFFF7A9E)
                             } else if (state.bannerStatusMessage != null || state.clues.radarArmed) {
                                 primaryAccent
                             } else {
-                                NeutralTextSecondary.copy(alpha = 0.88f)
+                                theme.textSecondary.copy(alpha = 0.90f)
                             },
                             textAlign = TextAlign.Center,
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -456,7 +471,15 @@ private fun GameHudTopBar(
     onRestart: () -> Unit,
     onOpenHelp: () -> Unit
 ) {
-    val difficultyColor = drawerDifficultyColor(state.activeRoundSpec.difficulty, theme)
+    val difficulty = state.activeRoundSpec.difficulty
+    val difficultyColor = drawerDifficultyColor(difficulty, theme)
+    val isChallengeLevel = difficulty in setOf(
+        DifficultyTier.HARD,
+        DifficultyTier.EXPERT,
+        DifficultyTier.BOSS,
+        DifficultyTier.HAT_TRICK
+    )
+    val goldAccent = if (theme.isLight) Color(0xFFD97706) else Color(0xFFFFDF4D)
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -478,7 +501,9 @@ private fun GameHudTopBar(
                         ) {
                             Text(
                                 text = "${state.totalStarsEarned}",
-                                style = MaterialTheme.typography.labelSmall
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -487,20 +512,24 @@ private fun GameHudTopBar(
                 Icon(
                     imageVector = Icons.Filled.Menu,
                     contentDescription = stringResource(R.string.cd_open_menu),
-                    tint = NeutralTextPrimary
+                    tint = theme.textPrimary
                 )
             }
         }
 
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = theme.surface.copy(alpha = 0.92f),
+            color = theme.surface.copy(alpha = 0.94f),
             border = BorderStroke(
-                1.2.dp,
-                if (state.levelSpec.isHatTrick) Color(0xFFFFDF4D) else theme.border
+                width = if (isChallengeLevel) 1.5.dp else 1.2.dp,
+                color = when {
+                    state.levelSpec.isHatTrick -> goldAccent
+                    isChallengeLevel -> difficultyColor.copy(alpha = 0.85f)
+                    else -> theme.border
+                }
             ),
             modifier = Modifier
-                .weight(1f, fill = false)
+                .weight(1f)
                 .padding(horizontal = 4.dp)
                 .clickable(onClick = onOpenLevelMap)
                 .testTag("hud_level_pill")
@@ -521,28 +550,33 @@ private fun GameHudTopBar(
                             "$modeBadge ${state.levelSpec.levelNumber}/${LevelsRepository.LEVELS_PER_SIDE}"
                         },
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = if (state.levelSpec.isHatTrick) Color(0xFFFFDF4D) else primaryAccent,
+                        color = if (state.levelSpec.isHatTrick) goldAccent else primaryAccent,
                         maxLines = 1,
-                        softWrap = false
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    // Expressive difficulty icon badge (replaces wrapped text like "NORMAL")
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = difficultyColor.copy(alpha = 0.18f),
-                        border = BorderStroke(1.dp, difficultyColor.copy(alpha = 0.6f))
+                        shape = CircleShape,
+                        color = difficultyColor.copy(alpha = if (theme.isLight) 0.16f else 0.22f),
+                        border = BorderStroke(1.dp, difficultyColor.copy(alpha = 0.65f))
                     ) {
-                        Text(
-                            text = state.activeRoundSpec.difficulty.label.uppercase(),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                            color = difficultyColor,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        Icon(
+                            imageVector = drawerDifficultyIcon(difficulty),
+                            contentDescription = difficulty.label,
+                            tint = difficultyColor,
+                            modifier = Modifier
+                                .padding(3.dp)
+                                .size(13.dp)
                         )
                     }
                 }
                 Text(
                     text = "${state.activeRoundSpec.title} • ${state.activeRoundSpec.objectShape.displayName}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = NeutralTextSecondary,
+                    color = theme.textSecondary,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -570,7 +604,7 @@ private fun GameHudTopBar(
                 Icon(
                     imageVector = Icons.Filled.Refresh,
                     contentDescription = stringResource(R.string.cd_reset_game),
-                    tint = NeutralTextSecondary
+                    tint = theme.textSecondary
                 )
             }
             IconButton(
@@ -595,13 +629,17 @@ private fun HeartsStatusBar(
     theme: GameTheme,
     onClick: () -> Unit
 ) {
-    val heartColor = Color(0xFFFF4D7D)
+    val heartColor = if (theme.isLight) Color(0xFFE11D48) else Color(0xFFFF4D7D)
     val countdown = state.formattedHeartCountdown
     val isDepleted = !state.hasHeartsAvailable
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (isDepleted) Color(0xFF421828) else theme.surface.copy(alpha = 0.90f),
+        color = when {
+            isDepleted && theme.isLight -> Color(0xFFFFE4EC)
+            isDepleted -> Color(0xFF421828)
+            else -> theme.surface.copy(alpha = 0.92f)
+        },
         border = BorderStroke(
             width = 1.dp,
             color = if (isDepleted) heartColor else theme.border
@@ -632,7 +670,7 @@ private fun HeartsStatusBar(
                         } else {
                             null
                         },
-                        tint = if (filled) heartColor else NeutralTextMuted.copy(alpha = 0.55f),
+                        tint = if (filled) heartColor else theme.textMuted.copy(alpha = 0.55f),
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -643,7 +681,7 @@ private fun HeartsStatusBar(
                         fontWeight = FontWeight.ExtraBold,
                         fontFeatureSettings = "tnum"
                     ),
-                    color = if (isDepleted) Color(0xFFFF9DB7) else NeutralTextPrimary,
+                    color = if (isDepleted) heartColor else theme.textPrimary,
                     maxLines = 1,
                     softWrap = false
                 )
@@ -674,7 +712,7 @@ private fun HeartsStatusBar(
                         Icon(
                             imageVector = Icons.Filled.Schedule,
                             contentDescription = null,
-                            tint = Color(0xFFFF8DAA),
+                            tint = heartColor,
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
@@ -686,7 +724,7 @@ private fun HeartsStatusBar(
                                 fontWeight = FontWeight.Bold,
                                 fontFeatureSettings = "tnum"
                             ),
-                            color = Color(0xFFFFB3C6),
+                            color = if (theme.isLight) Color(0xFFBE123C) else Color(0xFFFFB3C6),
                             maxLines = 1,
                             softWrap = false,
                             modifier = Modifier.testTag("hearts_countdown_text")
@@ -740,7 +778,8 @@ private fun GameStatusAndFeedbackStrip(
 
     val checksLeft = state.checksRemaining
     val lowMoves = checksLeft <= 1 && !state.isLevelWon
-    val brightGold = Color(0xFFFFDF4D)
+    val brightGold = if (theme.isLight) Color(0xFFD97706) else Color(0xFFFFDF4D)
+    val errorTint = if (theme.isLight) Color(0xFFDC2626) else Color(0xFFFF7A7A)
     val isNumbers = state.effectivePuzzleType == PuzzleType.NUMBERS
 
     Surface(
@@ -752,10 +791,10 @@ private fun GameStatusAndFeedbackStrip(
             }
             .testTag("status_feedback_strip"),
         shape = RoundedCornerShape(16.dp),
-        color = theme.surfaceElevated.copy(alpha = 0.90f),
+        color = theme.surfaceElevated.copy(alpha = 0.92f),
         border = BorderStroke(
             width = 1.2.dp,
-            color = if (lowMoves) Color(0xFFFF6B6B) else theme.border
+            color = if (lowMoves) errorTint else theme.border
         )
     ) {
         Row(
@@ -763,9 +802,12 @@ private fun GameStatusAndFeedbackStrip(
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -773,13 +815,16 @@ private fun GameStatusAndFeedbackStrip(
                     Icon(
                         imageVector = Icons.Filled.Bolt,
                         contentDescription = null,
-                        tint = if (lowMoves) Color(0xFFFF6B6B) else primaryAccent,
+                        tint = if (lowMoves) errorTint else primaryAccent,
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
                         text = "$checksLeft/${state.activeRoundSpec.maxChecks} Checks",
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (lowMoves) Color(0xFFFF8585) else NeutralTextPrimary
+                        color = if (lowMoves) errorTint else theme.textPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(1.dp),
@@ -793,7 +838,7 @@ private fun GameStatusAndFeedbackStrip(
                             Icon(
                                 imageVector = if (lit) Icons.Filled.Star else Icons.Outlined.StarOutline,
                                 contentDescription = null,
-                                tint = if (lit) brightGold else NeutralTextMuted.copy(alpha = 0.45f),
+                                tint = if (lit) brightGold else theme.textMuted.copy(alpha = 0.45f),
                                 modifier = Modifier.size(14.dp)
                             )
                         }
@@ -812,7 +857,10 @@ private fun GameStatusAndFeedbackStrip(
                         if (state.activeRoundSpec.decoyCount > 0) append(" + ${state.activeRoundSpec.decoyCount} Decoy")
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = NeutralTextSecondary
+                    color = theme.textSecondary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -824,12 +872,12 @@ private fun GameStatusAndFeedbackStrip(
                 if (exact != null) {
                     val resultColor = when {
                         exact == state.activeRoundSpec.objectCount -> theme.successAccent
-                        exact == 0 -> Color(0xFFFF7A7A)
+                        exact == 0 -> errorTint
                         else -> primaryAccent
                     }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = theme.bgBottom.copy(alpha = 0.85f),
+                        color = if (theme.isLight) theme.surface else theme.bgBottom.copy(alpha = 0.85f),
                         border = BorderStroke(1.3.dp, resultColor.copy(alpha = 0.78f))
                     ) {
                         Column(
@@ -868,7 +916,7 @@ private fun GameStatusAndFeedbackStrip(
                                             .background(if (lit) resultColor else theme.surface)
                                             .border(
                                                 width = 1.dp,
-                                                color = if (lit) Color.White.copy(alpha = 0.7f) else theme.border,
+                                                color = if (lit) theme.textPrimary.copy(alpha = 0.45f) else theme.border,
                                                 shape = CircleShape
                                             )
                                     )
@@ -891,7 +939,7 @@ private fun DigitEntryKeypad(
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = theme.surface.copy(alpha = 0.88f),
+        color = theme.surface.copy(alpha = 0.92f),
         border = BorderStroke(1.dp, theme.border),
         modifier = Modifier
             .fillMaxWidth()
@@ -924,7 +972,9 @@ private fun DigitEntryKeypad(
                                 Text(
                                     text = "$digit",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = if (enabled) NeutralTextPrimary else NeutralTextMuted
+                                    color = if (enabled) theme.textPrimary else theme.textMuted,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -945,7 +995,7 @@ private fun ClueHelpersBar(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         ClueHelperChip(
@@ -1005,9 +1055,9 @@ private fun ClueHelperChip(
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = when {
-            isActive -> accentColor.copy(alpha = 0.25f)
-            enabled -> theme.surfaceElevated.copy(alpha = 0.90f)
-            else -> theme.surface.copy(alpha = 0.48f)
+            isActive -> accentColor.copy(alpha = 0.22f)
+            enabled -> theme.surfaceElevated.copy(alpha = 0.92f)
+            else -> theme.surface.copy(alpha = 0.56f)
         },
         border = BorderStroke(
             width = if (isActive) 1.8.dp else 1.dp,
@@ -1022,34 +1072,41 @@ private fun ClueHelperChip(
             .clickable(enabled = enabled, onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (enabled) accentColor else NeutralTextMuted,
-                modifier = Modifier.size(14.dp)
+                tint = if (enabled) accentColor else theme.textMuted,
+                modifier = Modifier.size(13.dp)
             )
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(3.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (enabled) NeutralTextPrimary else NeutralTextMuted,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = if (enabled) theme.textPrimary else theme.textMuted,
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(3.dp))
             Surface(
                 shape = CircleShape,
-                color = if (enabled) accentColor.copy(alpha = 0.20f) else Color.Transparent
+                color = if (enabled) accentColor.copy(alpha = 0.18f) else Color.Transparent
             ) {
                 Text(
                     text = "$count",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                    color = if (enabled) accentColor else NeutralTextMuted,
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 10.sp
+                    ),
+                    color = if (enabled) accentColor else theme.textMuted,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                 )
             }
         }
@@ -1082,13 +1139,13 @@ private fun GameActionDock(
             shape = RoundedCornerShape(16.dp),
             border = BorderStroke(
                 width = 1.5.dp,
-                color = if (canUndo) NeutralTextSecondary else theme.border.copy(alpha = 0.45f)
+                color = if (canUndo) theme.textSecondary else theme.border.copy(alpha = 0.45f)
             ),
             colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = NeutralTextPrimary,
-                disabledContentColor = NeutralTextMuted
+                contentColor = theme.textPrimary,
+                disabledContentColor = theme.textMuted
             ),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 11.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 11.dp),
             modifier = Modifier
                 .weight(0.38f)
                 .minimumInteractiveComponentSize()
@@ -1097,14 +1154,15 @@ private fun GameActionDock(
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.Undo,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(17.dp)
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(5.dp))
             Text(
                 text = stringResource(R.string.action_undo_swap),
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
@@ -1123,11 +1181,11 @@ private fun GameActionDock(
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = primaryAccent,
-                    contentColor = Color(0xFF141000),
+                    contentColor = theme.onPrimaryAccent,
                     disabledContainerColor = theme.surfaceElevated,
-                    disabledContentColor = NeutralTextMuted
+                    disabledContentColor = theme.textMuted
                 ),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .minimumInteractiveComponentSize()
@@ -1146,7 +1204,8 @@ private fun GameActionDock(
                         letterSpacing = 1.sp
                     ),
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -1167,9 +1226,11 @@ private fun BelowGameMoveHistoryPanel(
         }
     }
 
+    val errorTint = if (theme.isLight) Color(0xFFDC2626) else Color(0xFFFF7A7A)
+
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = theme.surface.copy(alpha = 0.88f),
+        color = theme.surface.copy(alpha = 0.92f),
         border = BorderStroke(1.dp, theme.border),
         modifier = Modifier
             .fillMaxWidth()
@@ -1200,13 +1261,17 @@ private fun BelowGameMoveHistoryPanel(
                     Text(
                         text = stringResource(R.string.previous_moves_title),
                         style = MaterialTheme.typography.labelLarge,
-                        color = NeutralTextPrimary
+                        color = theme.textPrimary,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
                 Text(
                     text = "${history.size} checks",
                     style = MaterialTheme.typography.labelSmall,
-                    color = NeutralTextSecondary
+                    color = theme.textSecondary,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 
@@ -1214,7 +1279,7 @@ private fun BelowGameMoveHistoryPanel(
                 Text(
                     text = stringResource(R.string.history_empty_subtitle),
                     style = MaterialTheme.typography.bodySmall,
-                    color = NeutralTextMuted,
+                    color = theme.textMuted,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1232,12 +1297,12 @@ private fun BelowGameMoveHistoryPanel(
                         }
                         val badgeColor = when {
                             entry.exactMatches == targetCount && targetCount > 0 -> theme.successAccent
-                            entry.exactMatches == 0 -> Color(0xFFFF7A7A)
+                            entry.exactMatches == 0 -> errorTint
                             else -> primaryAccent
                         }
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = theme.surfaceElevated.copy(alpha = 0.85f),
+                            color = theme.surfaceElevated.copy(alpha = 0.88f),
                             border = BorderStroke(1.dp, theme.border.copy(alpha = 0.6f))
                         ) {
                             Row(
@@ -1252,7 +1317,7 @@ private fun BelowGameMoveHistoryPanel(
                                         fontWeight = FontWeight.Bold,
                                         fontFeatureSettings = "tnum"
                                     ),
-                                    color = NeutralTextSecondary,
+                                    color = theme.textSecondary,
                                     maxLines = 1,
                                     softWrap = false,
                                     modifier = Modifier.width(34.dp)
@@ -1270,7 +1335,7 @@ private fun BelowGameMoveHistoryPanel(
                                         entry.guessedDigits.forEach { digit ->
                                             Surface(
                                                 shape = RoundedCornerShape(6.dp),
-                                                color = theme.bgBottom,
+                                                color = if (theme.isLight) theme.surface else theme.bgBottom,
                                                 border = BorderStroke(1.dp, theme.secondaryAccent.copy(alpha = 0.55f)),
                                                 modifier = Modifier.width(tileWidth)
                                             ) {
@@ -1278,7 +1343,9 @@ private fun BelowGameMoveHistoryPanel(
                                                     Text(
                                                         text = "$digit",
                                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                                        color = NeutralTextPrimary,
+                                                        color = theme.textPrimary,
+                                                        maxLines = 1,
+                                                        softWrap = false,
                                                         modifier = Modifier.padding(vertical = 2.dp)
                                                     )
                                                 }
@@ -1347,7 +1414,7 @@ private fun LevelWonDialog(
     onNextLevel: () -> Unit
 ) {
     val hasNext = state.levelSpec.levelNumber < LevelsRepository.LEVELS_PER_SIDE
-    val brightGold = Color(0xFFFFDF4D)
+    val brightGold = if (theme.isLight) Color(0xFFD97706) else Color(0xFFFFDF4D)
     val infiniteTransition = rememberInfiniteTransition(label = "win_stars")
     val winStarScale by infiniteTransition.animateFloat(
         initialValue = 0.94f,
@@ -1362,8 +1429,8 @@ private fun LevelWonDialog(
     AlertDialog(
         onDismissRequest = {},
         containerColor = theme.surface,
-        titleContentColor = NeutralTextPrimary,
-        textContentColor = NeutralTextSecondary,
+        titleContentColor = theme.textPrimary,
+        textContentColor = theme.textSecondary,
         shape = RoundedCornerShape(26.dp),
         icon = {
             Surface(
@@ -1413,7 +1480,7 @@ private fun LevelWonDialog(
                         Icon(
                             imageVector = if (earned) Icons.Filled.Star else Icons.Outlined.StarOutline,
                             contentDescription = null,
-                            tint = if (earned) brightGold else NeutralTextMuted,
+                            tint = if (earned) brightGold else theme.textMuted,
                             modifier = Modifier.size(38.dp)
                         )
                     }
@@ -1430,13 +1497,13 @@ private fun LevelWonDialog(
                         )
                     },
                     style = MaterialTheme.typography.bodyLarge,
-                    color = NeutralTextPrimary,
+                    color = theme.textPrimary,
                     textAlign = TextAlign.Center
                 )
 
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = theme.bgBottom.copy(alpha = 0.72f),
+                    color = if (theme.isLight) theme.surfaceElevated else theme.bgBottom.copy(alpha = 0.72f),
                     border = BorderStroke(1.dp, theme.border)
                 ) {
                     Column(
@@ -1449,7 +1516,9 @@ private fun LevelWonDialog(
                         Text(
                             text = stringResource(R.string.secret_code_revealed),
                             style = MaterialTheme.typography.labelMedium,
-                            color = brightGold
+                            color = brightGold,
+                            maxLines = 1,
+                            softWrap = false
                         )
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1465,7 +1534,9 @@ private fun LevelWonDialog(
                                         Text(
                                             text = "$digit",
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = NeutralTextPrimary,
+                                            color = theme.textPrimary,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                         )
                                     }
@@ -1480,7 +1551,9 @@ private fun LevelWonDialog(
                                         Text(
                                             text = color.shortCode,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = NeutralTextSecondary
+                                            color = theme.textSecondary,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -1499,7 +1572,7 @@ private fun LevelWonDialog(
                     onClick = onReplay,
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.5.dp, theme.border),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = NeutralTextPrimary),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = theme.textPrimary),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                     modifier = Modifier
                         .weight(0.45f)
@@ -1520,7 +1593,7 @@ private fun LevelWonDialog(
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = brightGold,
-                        contentColor = Color(0xFF141000)
+                        contentColor = if (theme.isLight) Color.White else Color(0xFF141000)
                     ),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                     modifier = Modifier
@@ -1551,21 +1624,21 @@ private fun LevelFailedDialog(
     onRetry: () -> Unit,
     onWaitForHeart: () -> Unit
 ) {
-    val heartColor = Color(0xFFFF4D7D)
+    val heartColor = if (theme.isLight) Color(0xFFE11D48) else Color(0xFFFF4D7D)
     val canRetry = state.hasHeartsAvailable
     val countdown = state.formattedHeartCountdown.ifEmpty { "05:00" }
 
     AlertDialog(
         onDismissRequest = {},
         containerColor = theme.surface,
-        titleContentColor = NeutralTextPrimary,
-        textContentColor = NeutralTextSecondary,
+        titleContentColor = theme.textPrimary,
+        textContentColor = theme.textSecondary,
         shape = RoundedCornerShape(26.dp),
         title = {
             Text(
                 text = stringResource(R.string.out_of_checks_title),
                 style = MaterialTheme.typography.headlineMedium,
-                color = Color(0xFFFF7A7A),
+                color = if (theme.isLight) Color(0xFFDC2626) else Color(0xFFFF7A7A),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1584,13 +1657,13 @@ private fun LevelFailedDialog(
                         state.activeRoundSpec.objectCount
                     ),
                     style = MaterialTheme.typography.bodyLarge,
-                    color = NeutralTextSecondary,
+                    color = theme.textSecondary,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = theme.bgBottom.copy(alpha = 0.72f),
+                    color = if (theme.isLight) theme.surfaceElevated else theme.bgBottom.copy(alpha = 0.72f),
                     border = BorderStroke(1.dp, heartColor.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1605,7 +1678,7 @@ private fun LevelFailedDialog(
                                 Icon(
                                     imageVector = if (filled) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                                     contentDescription = null,
-                                    tint = if (filled) heartColor else NeutralTextMuted.copy(alpha = 0.5f),
+                                    tint = if (filled) heartColor else theme.textMuted.copy(alpha = 0.5f),
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -1617,7 +1690,7 @@ private fun LevelFailedDialog(
                                 "0/${state.maxHearts} Hearts Left • Next +1 free in $countdown"
                             },
                             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            color = if (canRetry) NeutralTextPrimary else Color(0xFFFF9DB7),
+                            color = if (canRetry) theme.textPrimary else heartColor,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -1631,7 +1704,7 @@ private fun LevelFailedDialog(
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = theme.primaryAccent,
-                        contentColor = Color(0xFF141000)
+                        contentColor = theme.onPrimaryAccent
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1652,7 +1725,9 @@ private fun LevelFailedDialog(
                     onClick = onWaitForHeart,
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.5.dp, heartColor),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFFB3C6)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = if (theme.isLight) heartColor else Color(0xFFFFB3C6)
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
@@ -1678,14 +1753,14 @@ private fun HeartsInfoDialog(
     theme: GameTheme,
     onDismiss: () -> Unit
 ) {
-    val heartColor = Color(0xFFFF4D7D)
+    val heartColor = if (theme.isLight) Color(0xFFE11D48) else Color(0xFFFF4D7D)
     val countdown = state.formattedHeartCountdown.ifEmpty { "05:00" }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = theme.surface,
-        titleContentColor = NeutralTextPrimary,
-        textContentColor = NeutralTextSecondary,
+        titleContentColor = theme.textPrimary,
+        textContentColor = theme.textSecondary,
         shape = RoundedCornerShape(24.dp),
         modifier = Modifier.testTag("hearts_info_dialog"),
         icon = {
@@ -1708,7 +1783,7 @@ private fun HeartsInfoDialog(
             Text(
                 text = stringResource(R.string.hearts_info_title),
                 style = MaterialTheme.typography.titleLarge,
-                color = NeutralTextPrimary,
+                color = theme.textPrimary,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1724,7 +1799,7 @@ private fun HeartsInfoDialog(
                         Icon(
                             imageVector = if (filled) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                             contentDescription = null,
-                            tint = if (filled) heartColor else NeutralTextMuted.copy(alpha = 0.5f),
+                            tint = if (filled) heartColor else theme.textMuted.copy(alpha = 0.5f),
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -1736,13 +1811,13 @@ private fun HeartsInfoDialog(
                         "${state.hearts}/${state.maxHearts} Hearts Full"
                     },
                     style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                    color = if (state.hearts < state.maxHearts) Color(0xFFFFB3C6) else theme.successAccent,
+                    color = if (state.hearts < state.maxHearts) heartColor else theme.successAccent,
                     textAlign = TextAlign.Center
                 )
                 Text(
                     text = stringResource(R.string.hearts_info_body),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = NeutralTextSecondary,
+                    color = theme.textSecondary,
                     textAlign = TextAlign.Center
                 )
             }
@@ -1753,11 +1828,15 @@ private fun HeartsInfoDialog(
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = theme.primaryAccent,
-                    contentColor = Color(0xFF141000)
+                    contentColor = theme.onPrimaryAccent
                 ),
                 modifier = Modifier.minimumInteractiveComponentSize()
             ) {
-                Text(text = stringResource(R.string.action_got_it))
+                Text(
+                    text = stringResource(R.string.action_got_it),
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
     )
@@ -1769,14 +1848,14 @@ private fun OutOfHeartsDialog(
     theme: GameTheme,
     onDismiss: () -> Unit
 ) {
-    val heartColor = Color(0xFFFF4D7D)
+    val heartColor = if (theme.isLight) Color(0xFFE11D48) else Color(0xFFFF4D7D)
     val countdown = state.formattedHeartCountdown.ifEmpty { "05:00" }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = theme.surface,
-        titleContentColor = NeutralTextPrimary,
-        textContentColor = NeutralTextSecondary,
+        titleContentColor = theme.textPrimary,
+        textContentColor = theme.textSecondary,
         shape = RoundedCornerShape(26.dp),
         modifier = Modifier.testTag("out_of_hearts_dialog"),
         icon = {
@@ -1799,7 +1878,7 @@ private fun OutOfHeartsDialog(
             Text(
                 text = stringResource(R.string.out_of_hearts_title),
                 style = MaterialTheme.typography.headlineMedium,
-                color = Color(0xFFFF8DAA),
+                color = heartColor,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1814,7 +1893,7 @@ private fun OutOfHeartsDialog(
                         Icon(
                             imageVector = Icons.Filled.FavoriteBorder,
                             contentDescription = null,
-                            tint = NeutralTextMuted.copy(alpha = 0.55f),
+                            tint = theme.textMuted.copy(alpha = 0.55f),
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -1822,7 +1901,7 @@ private fun OutOfHeartsDialog(
                 Text(
                     text = stringResource(R.string.out_of_hearts_body, countdown),
                     style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
-                    color = NeutralTextSecondary,
+                    color = theme.textSecondary,
                     textAlign = TextAlign.Center
                 )
             }
@@ -1839,7 +1918,11 @@ private fun OutOfHeartsDialog(
                     .fillMaxWidth()
                     .minimumInteractiveComponentSize()
             ) {
-                Text(text = stringResource(R.string.action_got_it))
+                Text(
+                    text = stringResource(R.string.action_got_it),
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
     )
@@ -1853,8 +1936,8 @@ private fun HowToPlayDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = theme.surface,
-        titleContentColor = NeutralTextPrimary,
-        textContentColor = NeutralTextSecondary,
+        titleContentColor = theme.textPrimary,
+        textContentColor = theme.textSecondary,
         shape = RoundedCornerShape(24.dp),
         title = {
             Text(
@@ -1868,7 +1951,7 @@ private fun HowToPlayDialog(
                 RuleLine("1", "Play 2,000 total levels across two separate 1,000-level modes: 1,000 Color Bottle levels and 1,000 Number Lock levels — each ending in a Level 1000 3-Round Hat-Trick Finale!", theme)
                 RuleLine("2", "In Color Bottles, drag any 3D bottle onto another or tap two to swap. In Number Locks (including Level 7's 7855 challenge), use the 0–9 pad or drag slots to swap!", theme)
                 RuleLine("3", "Use Clue Helpers anytime: Pinpoint locks 1 exact spot, Radar scans a slot, and Hint Swap places 1 right item!", theme)
-                RuleLine("4", "Previous moves stay pinned below the board. Open the top-left Menu to switch between both 1,000-level tracks, unlock all levels on either side once you pass Level 786, and manage Themes & Cloud Save.", theme)
+                RuleLine("4", "Previous moves stay pinned below the board. Open the top-left Menu to switch between both 1,000-level tracks, pick Dark or Light themes, unlock all levels on either side after Level 786, and manage Cloud Save.", theme)
             }
         },
         confirmButton = {
@@ -1877,13 +1960,15 @@ private fun HowToPlayDialog(
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = theme.primaryAccent,
-                    contentColor = Color(0xFF141000)
+                    contentColor = theme.onPrimaryAccent
                 ),
                 modifier = Modifier.minimumInteractiveComponentSize()
             ) {
                 Text(
                     text = stringResource(R.string.how_to_play_got_it),
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -1905,13 +1990,15 @@ private fun RuleLine(number: String, text: String, theme: GameTheme) {
                 text = number,
                 style = MaterialTheme.typography.labelSmall,
                 color = theme.primaryAccent,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
             )
         }
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
-            color = NeutralTextSecondary
+            color = theme.textSecondary
         )
     }
 }
