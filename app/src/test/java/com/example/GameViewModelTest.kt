@@ -84,16 +84,26 @@ class GameViewModelTest {
         val viewModel = GameViewModel(storage = storage, startTicker = false)
         viewModel.selectLevel(PuzzleType.NUMBERS, 7)
 
-        // 1. Reveal # gives away exact digit at selected/first slot and locks it
+        // 1. Reveal # tells the exact digit for the selected slot as a hint, without filling or locking it
         viewModel.onBottleTapped(1)
         val beforeReveal = viewModel.uiState.value
         val pinBefore = beforeReveal.clues.pinpointRemaining
         viewModel.usePinpointClue()
         val afterReveal = viewModel.uiState.value
         assertEquals(pinBefore - 1, afterReveal.clues.pinpointRemaining)
-        assertTrue(1 in afterReveal.pinnedIndices)
-        assertEquals(afterReveal.secretDigits[1], afterReveal.currentDigits[1])
-        assertEquals(SlotClueStatus.EXACT, afterReveal.slotClues[1])
+        assertEquals(afterReveal.secretDigits[1], afterReveal.revealedSlots[1])
+        assertEquals(beforeReveal.currentDigits, afterReveal.currentDigits)
+        assertTrue(afterReveal.pinnedIndices.isEmpty())
+
+        // Slot stays editable: player types the revealed digit in themselves
+        viewModel.onBottleTapped(1)
+        viewModel.setDigitAtSelected(afterReveal.secretDigits[1])
+        assertEquals(afterReveal.secretDigits[1], viewModel.uiState.value.currentDigits[1])
+
+        // Swapping is disabled in Number Locks
+        val digitsBeforeSwap = viewModel.uiState.value.currentDigits
+        viewModel.onDirectSwap(0, 1)
+        assertEquals(digitsBeforeSwap, viewModel.uiState.value.currentDigits)
 
         // 2. In Code immediately reveals a digit present in secretDigits without arming radar
         val inCodeBefore = afterReveal.clues.radarRemaining

@@ -101,6 +101,7 @@ fun BottleShelf3DStage(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val isNumbers = puzzleType == PuzzleType.NUMBERS
     val density = LocalDensity.current
     val infiniteTransition = rememberInfiniteTransition(label = "stage_ambient")
     val fizzPhase by infiniteTransition.animateFloat(
@@ -341,8 +342,9 @@ fun BottleShelf3DStage(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .size(width = bottleWidth, height = bottleHeight)
-                                    .pointerInput(slotIndex, isInteractionLocked, slotCount, isPinned, radarArmed) {
-                                        if (isInteractionLocked || isPinned || radarArmed) return@pointerInput
+                                    .pointerInput(slotIndex, isInteractionLocked, slotCount, isPinned, radarArmed, isNumbers) {
+                                        // Number Locks have no swapping: slots are only tapped to pick where a digit goes.
+                                        if (isNumbers || isInteractionLocked || isPinned || radarArmed) return@pointerInput
                                         detectDragGestures(
                                             onDragStart = {
                                                 draggingUnifiedSlot = slotIndex

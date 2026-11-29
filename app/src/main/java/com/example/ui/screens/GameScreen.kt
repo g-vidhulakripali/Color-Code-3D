@@ -336,7 +336,15 @@ fun GameScreen(
                                     state.formattedHeartCountdown.ifEmpty { "05:00" }
                                 )
                                 state.clues.radarArmed -> stringResource(R.string.radar_armed_hint)
-                                state.effectivePuzzleType == PuzzleType.NUMBERS -> stringResource(R.string.number_mode_hint)
+                                state.effectivePuzzleType == PuzzleType.NUMBERS -> {
+                                    val sel = state.selectedIndex
+                                    val revealed = sel?.let { state.revealedSlots[it] }
+                                    if (sel != null && revealed != null) {
+                                        "Clue: Slot ${sel + 1} is $revealed"
+                                    } else {
+                                        stringResource(R.string.number_mode_hint)
+                                    }
+                                }
                                 state.selectedIndex != null -> stringResource(R.string.pick_second_bottle)
                                 state.activeRoundSpec.enforceOneSwapPerCheck && state.hasSwappedThisCheck ->
                                     stringResource(R.string.swap_locked_hint)
@@ -968,7 +976,8 @@ private fun DigitEntryKeypad(
                         val isEliminated = digit in eliminatedDigits
                         val revealedCount = revealedCodeDigits[digit]
                         val isRevealedInCode = revealedCount != null
-                        val keyEnabled = enabled && !isEliminated
+                        // Ruled-out digits are crossed off as a clue but stay tappable — nothing is locked.
+                        val keyEnabled = enabled
 
                         Surface(
                             shape = RoundedCornerShape(10.dp),
@@ -2004,8 +2013,8 @@ private fun HowToPlayDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 RuleLine("1", "Play 2,000 total levels across two separate 1,000-level modes: 1,000 Color Bottle levels and 1,000 Number Lock levels — each ending in a Level 1000 3-Round Hat-Trick Finale!", theme)
-                RuleLine("2", "In Color Bottles, drag any 3D bottle onto another or tap two to swap. In Number Locks (including Level 7's 7855 challenge), use the 0–9 pad or drag slots to swap!", theme)
-                RuleLine("3", "Clues adapt to each mode: in Color Bottles use Pinpoint, Radar, and Hint Swap; in Number Locks use Reveal # to give an exact locked digit, In Code to highlight a true code digit on the keypad, and Rule Out to cross off wrong digits!", theme)
+                RuleLine("2", "In Color Bottles, drag any 3D bottle onto another or tap two to swap. In Number Locks (including Level 7's 7855 challenge), tap a slot and enter digits with the 0–9 pad to crack the code!", theme)
+                RuleLine("3", "Clues adapt to each mode: in Color Bottles use Pinpoint, Radar, and Hint Swap; in Number Locks use Reveal # to see the right digit for a slot, In Code to mark a digit that's in the code on the keypad, and Rule Out to cross off digits that aren't — you enter the answer yourself!", theme)
                 RuleLine("4", "Previous moves stay pinned below the board. Open the top-left Menu to switch between both 1,000-level tracks, pick Dark or Light themes, unlock all levels on either side after Level 786, and manage Cloud Save.", theme)
             }
         },

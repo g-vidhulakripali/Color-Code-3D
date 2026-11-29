@@ -45,6 +45,8 @@ data class GameState(
     val slotClues: Map<Int, SlotClueStatus> = emptyMap(),
     val eliminatedDigits: Set<Int> = emptySet(),
     val revealedCodeDigits: Map<Int, Int> = emptyMap(),
+    /** Number mode: slot index -> correct digit, given by the Reveal clue as a hint (never auto-filled or locked). */
+    val revealedSlots: Map<Int, Int> = emptyMap(),
     val clues: ClueHelpersState = ClueHelpersState(),
     val lastExactCount: Int? = null,
     val lastMisplacedCount: Int? = null,

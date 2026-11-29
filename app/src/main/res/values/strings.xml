@@ -16,7 +16,7 @@
     <string name="history_empty_title">No checks yet</string>
     <string name="history_empty_subtitle">Swap objects or enter digits, then tap CHECK. Previous moves appear right below.</string>
     <string name="previous_moves_title">Previous Moves</string>
-    <string name="number_mode_hint">Tap a slot then tap a digit (0–9), or drag slots to swap</string>
+    <string name="number_mode_hint">Tap a slot, then tap a digit (0–9)</string>
     <string name="level_cleared_title">Level %1$d Cleared!</string>
     <string name="campaign_complete_title">All 1,000 Mode Levels Cleared!</string>
     <string name="hat_trick_complete_title">HAT-TRICK CHAMPION!</string>
