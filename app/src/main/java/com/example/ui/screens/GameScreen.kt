@@ -48,7 +48,6 @@ import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -244,11 +243,7 @@ fun GameScreen(
                     GameStatusAndFeedbackStrip(
                         state = state,
                         theme = theme,
-                        primaryAccent = primaryAccent,
-                        onToggleMode = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            viewModel.togglePuzzleTypeMode()
-                        }
+                        primaryAccent = primaryAccent
                     )
 
                     if (cloudSyncStatus is CloudSyncStatus.Error) {
@@ -715,8 +710,7 @@ private fun HeartsStatusBar(
 private fun GameStatusAndFeedbackStrip(
     state: GameState,
     theme: GameTheme,
-    primaryAccent: Color,
-    onToggleMode: () -> Unit
+    primaryAccent: Color
 ) {
     var pulseActive by remember { mutableStateOf(false) }
     LaunchedEffect(state.checkSequenceVersion) {
@@ -822,100 +816,62 @@ private fun GameStatusAndFeedbackStrip(
                 )
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isNumbers) theme.secondaryAccent.copy(alpha = 0.22f) else theme.surface,
-                    border = BorderStroke(
-                        1.dp,
-                        if (isNumbers) theme.secondaryAccent else theme.border
-                    ),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clickable(onClick = onToggleMode)
-                        .testTag("puzzle_mode_toggle")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Dialpad,
-                            contentDescription = "Switch between Bottles and Numbers campaigns",
-                            tint = if (isNumbers) theme.secondaryAccent else NeutralTextSecondary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = if (isNumbers) "BOTTLES" else "NUMBERS",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = if (isNumbers) theme.secondaryAccent else NeutralTextSecondary,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+            AnimatedContent(
+                targetState = state.lastExactCount to state.lastMisplacedCount,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "match_pill_anim"
+            ) { (exact, misplaced) ->
+                if (exact != null) {
+                    val resultColor = when {
+                        exact == state.activeRoundSpec.objectCount -> theme.successAccent
+                        exact == 0 -> Color(0xFFFF7A7A)
+                        else -> primaryAccent
                     }
-                }
-
-                AnimatedContent(
-                    targetState = state.lastExactCount to state.lastMisplacedCount,
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "match_pill_anim"
-                ) { (exact, misplaced) ->
-                    if (exact != null) {
-                        val resultColor = when {
-                            exact == state.activeRoundSpec.objectCount -> theme.successAccent
-                            exact == 0 -> Color(0xFFFF7A7A)
-                            else -> primaryAccent
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = theme.bgBottom.copy(alpha = 0.85f),
-                            border = BorderStroke(1.3.dp, resultColor.copy(alpha = 0.78f))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = theme.bgBottom.copy(alpha = 0.85f),
+                        border = BorderStroke(1.3.dp, resultColor.copy(alpha = 0.78f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            horizontalAlignment = Alignment.End
                         ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                horizontalAlignment = Alignment.End
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
+                                Text(
+                                    text = stringResource(R.string.right_count_format, exact),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = resultColor,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                if ((state.activeRoundSpec.decoyCount > 0 || isNumbers) && (misplaced ?: 0) > 0) {
                                     Text(
-                                        text = stringResource(R.string.right_count_format, exact),
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = resultColor,
+                                        text = "+${misplaced}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = theme.secondaryAccent,
                                         maxLines = 1,
                                         softWrap = false
                                     )
-                                    if ((state.activeRoundSpec.decoyCount > 0 || isNumbers) && (misplaced ?: 0) > 0) {
-                                        Text(
-                                            text = "+${misplaced}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = theme.secondaryAccent,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
                                 }
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    repeat(state.activeRoundSpec.objectCount) { pip ->
-                                        val lit = pip < exact
-                                        Box(
-                                            modifier = Modifier
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(if (lit) resultColor else theme.surface)
-                                                .border(
-                                                    width = 1.dp,
-                                                    color = if (lit) Color.White.copy(alpha = 0.7f) else theme.border,
-                                                    shape = CircleShape
-                                                )
-                                        )
-                                    }
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                repeat(state.activeRoundSpec.objectCount) { pip ->
+                                    val lit = pip < exact
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(if (lit) resultColor else theme.surface)
+                                            .border(
+                                                width = 1.dp,
+                                                color = if (lit) Color.White.copy(alpha = 0.7f) else theme.border,
+                                                shape = CircleShape
+                                            )
+                                    )
                                 }
                             }
                         }
